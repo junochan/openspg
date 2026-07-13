@@ -11,6 +11,7 @@ The existing OpenSPG server already exposes low-level search APIs under `/public
 - Add stable retrieval endpoints under `/api/kb/retrieve/*`.
 - Support multi-project retrieval using `kbIds` or `projectIds`, with `kbIds` treated as project ids for this first OpenSPG-side slice.
 - Normalize search results into `chunks`, `references`, `graph`, `rankTrace`, and `resultId`.
+- Support the current `knowledge-retrieve` skill's two retrieval shapes: text multi-hit material that can be mapped to `records[].segment.content`, and query-only graph retrieval that returns `entities`, `relationships`, `chunks`, and `references`.
 - Provide explicit, predictable behavior for unsupported vector embedding: vector retrieval requires `queryVector` until a server-side embedding service is added.
 - Keep old `/public/v1/search/*` APIs unchanged.
 
@@ -41,7 +42,8 @@ Request fields:
 - `labelConstraints`: optional text search labels.
 - `vectorLabel`, `vectorPropertyKey`, `queryVector`, `efSearch`: vector retrieval inputs.
 - `entityIds`, `entityType`, `depth`, `direction`: graph retrieval seed inputs.
-- `modes`, `returnGraph`: hybrid retrieval controls.
+- `mode`, `modes`, `returnGraph`: graph and hybrid retrieval controls. `mode=hybrid` is accepted for the skill-compatible graph flow.
+- `includeReferences`, `includeChunkContent`, `onlyNeedContext`: accepted for skill-compatible graph requests; the first implementation uses them to decide whether references and chunk content are included, not to invoke answer generation.
 
 Response fields:
 
@@ -53,6 +55,11 @@ Response fields:
 - `rankTrace`: per-mode counts, warnings, and project ids.
 - `message`: non-fatal warning or unsupported-mode explanation.
 
+Compatibility projection:
+
+- Text and hybrid responses include enough chunk fields for icbp to project OpenSPG results back to the old `records[].segment.content/document/score` shape.
+- Graph responses include enough graph fields for icbp to project OpenSPG results back to the old `entities/relationships/chunks/references` shape used by `knowledge-retrieve` and `knowledge-wiki`.
+
 ## Architecture
 
 Create a focused retrieval manager in `server/biz/service` and a controller in `server/api/http-server`. Request/response DTOs live in `server/api/facade`, matching existing DTO placement.
@@ -61,7 +68,7 @@ The manager reuses existing OpenSPG backend clients:
 
 - Text: `IdxDataQueryService` with `FullTextSearchQuery` per project.
 - Vector: `IdxDataQueryService` with `VectorSearchQuery` per project, requiring `queryVector`.
-- Graph: `LPGDataQueryService` with `VertexLPGRecordQuery` or `OneHopLPGRecordQuery` when seed entities are provided.
+- Graph: when seed entities are provided, use `LPGDataQueryService` with `VertexLPGRecordQuery` or `OneHopLPGRecordQuery`. When only `query` is provided, first run text search across the scoped projects to discover seed records, then expand their one-hop graph and normalize the result. This is required for the current-user graph skill flow, which sends a user question rather than internal entity ids.
 - Hybrid: run selected modes, merge by chunk/reference/entity id, and rank by score.
 
 The first implementation treats `kbIds` and `projectIds` as the same id space. icbp maps local knowledge ids to OpenSPG projects before calling OpenSPG directly.
@@ -71,7 +78,7 @@ The first implementation treats `kbIds` and `projectIds` as the same id space. i
 - Empty project scope returns an empty response with a clear message.
 - Vector requests without `queryVector` return an empty response with message `queryVector is required until server-side embedding is configured`.
 - Per-project failures are recorded in `rankTrace.warnings`; other projects still return results.
-- Graph retrieval without entity seeds returns an empty graph with message `entityIds are required for graph retrieval in this slice`.
+- Graph retrieval without explicit entity seeds attempts query-driven seed discovery. If no seed records are found, it returns an empty graph with message `no graph seeds found for query`.
 
 ## Testing
 
