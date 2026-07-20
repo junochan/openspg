@@ -30,6 +30,10 @@
     </dependency>
     <dependency>
       <groupId>com.antgroup.openspg.server</groupId>
+      <artifactId>api-http-client</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>com.antgroup.openspg.server</groupId>
       <artifactId>biz-schema</artifactId>
     </dependency>
     <dependency>

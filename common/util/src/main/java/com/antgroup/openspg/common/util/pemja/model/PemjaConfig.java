@@ -19,6 +19,7 @@ import java.util.Map;
 import lombok.EqualsAndHashCode;
 import lombok.Getter;
 import lombok.Setter;
+import org.apache.commons.lang3.StringUtils;
 
 @Getter
 @Setter
@@ -56,7 +57,7 @@ public class PemjaConfig {
       String paramsPrefix) {
     this.pythonExec = pythonExec;
     this.pythonPaths = pythonPaths;
-    pythonEnv = (pythonEnv == null) ? CommonConstant.KAG : pythonEnv;
+    pythonEnv = StringUtils.isBlank(pythonEnv) ? CommonConstant.KAG : pythonEnv;
     this.modulePath = pythonEnv + modulePath;
     this.className = className;
     this.method = method;

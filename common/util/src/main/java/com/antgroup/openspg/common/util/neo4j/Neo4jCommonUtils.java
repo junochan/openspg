@@ -37,8 +37,10 @@ public class Neo4jCommonUtils {
   private static final Pattern PASCAL_WORD_PATTERN = Pattern.compile(PASCAL_WORD);
 
   private static final String LUCENE_SPECIAL_CHARS = "\\+-!():^[]\"{}~*?|&/";
+  private static final int MAX_LUCENE_QUERY_CLAUSES = 1000;
   private static final Pattern LUCENE_SPECIAL_CHARS_PATTERN =
       getLuceneSpecialCharsPattern(LUCENE_SPECIAL_CHARS);
+  private static final Pattern NON_WHITESPACE_PATTERN = Pattern.compile("\\S+");
 
   public static String escapeNeo4jIdentifier(@NonNull String name) {
     Matcher matcher = SIMPLE_IDENTIFIER_PATTERN.matcher(name);
@@ -139,8 +141,32 @@ public class Neo4jCommonUtils {
   }
 
   public static String makeLuceneQuery(@NonNull String str) {
+    str = trimLuceneQueryClauses(str);
     str = escapeLuceneSpecialChars(str);
     return str.toLowerCase();
+  }
+
+  private static String trimLuceneQueryClauses(String str) {
+    Matcher matcher = NON_WHITESPACE_PATTERN.matcher(str);
+    StringBuilder sb = new StringBuilder();
+    int count = 0;
+    while (matcher.find() && count < MAX_LUCENE_QUERY_CLAUSES) {
+      if (sb.length() > 0) {
+        sb.append(' ');
+      }
+      sb.append(truncateLuceneTerm(matcher.group()));
+      count++;
+    }
+    return sb.toString();
+  }
+
+  private static String truncateLuceneTerm(String term) {
+    int codePointCount = term.codePointCount(0, term.length());
+    if (codePointCount <= MAX_LUCENE_QUERY_CLAUSES) {
+      return term;
+    }
+    int endIndex = term.offsetByCodePoints(0, MAX_LUCENE_QUERY_CLAUSES);
+    return term.substring(0, endIndex);
   }
 
   public static String addPrefix(@NonNull String original, @NonNull String prefix) {

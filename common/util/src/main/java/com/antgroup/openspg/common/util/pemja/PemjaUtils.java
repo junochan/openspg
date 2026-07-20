@@ -39,15 +39,17 @@ import pemja.core.PythonInterpreterConfig;
 public class PemjaUtils {
 
   private static Retryer<Boolean> retry = RetryerUtil.getRetryer(50L, 2L, 3);
+  private static final Object PYTHON_STATE_LOCK = new Object();
 
   public static Object invoke(PemjaConfig config, Object... input) {
     String md5 = Md5Utils.md5Of(UUID.randomUUID().toString());
     String uniqueKey = config.getClassName() + "_" + md5;
     log.info(
-        "PemjaUtils.invoke uniqueKey:{} config:{} input:{}",
+        "PemjaUtils.invoke uniqueKey:{} className:{} method:{} projectId:{}",
         uniqueKey,
-        JSONObject.toJSONString(config),
-        JSONObject.toJSONString(input));
+        config.getClassName(),
+        config.getMethod(),
+        config.getProjectId());
     AtomicReference<Object> result = new AtomicReference<>();
     AtomicReference<RuntimeException> throwable = new AtomicReference<>();
     try {
@@ -66,28 +68,13 @@ public class PemjaUtils {
             Long start = System.currentTimeMillis();
             Future<Object> future =
                 executor.submit(
-                    TraceCallableWrapper.of(
-                        () -> {
-                          PythonInterpreter interpreter = null;
-                          try {
-                            interpreter = getPythonInterpreter(config, uniqueKey);
-                            return interpreter.invokeMethod(uniqueKey, config.getMethod(), input);
-                          } finally {
-                            if (interpreter != null) {
-                              interpreter.close();
-                              log.info(
-                                  "PemjaUtils.invokeMethod interpreter close uniqueKey:"
-                                      + uniqueKey);
-                            }
-                          }
-                        }));
+                    TraceCallableWrapper.of(() -> invokeMethod(config, uniqueKey, input)));
             try {
               result.set(future.get(9, TimeUnit.MINUTES));
               log.info(
-                  "PemjaUtils.invoke succeed cons:{} uniqueKey:{} config:{}",
+                  "PemjaUtils.invoke succeed cons:{} uniqueKey:{}",
                   System.currentTimeMillis() - start,
-                  uniqueKey,
-                  JSONObject.toJSONString(config));
+                  uniqueKey);
               return true;
             } catch (TimeoutException e) {
               log.error("PemjaUtils.invoke TimeoutException uniqueKey:" + uniqueKey, e);
@@ -99,10 +86,8 @@ public class PemjaUtils {
             } catch (Exception e) {
               log.error(
                   String.format(
-                      "PemjaUtils.invoke Exception cons:%s uniqueKey:%s config:%s",
-                      System.currentTimeMillis() - start,
-                      uniqueKey,
-                      JSONObject.toJSONString(config)),
+                      "PemjaUtils.invoke Exception cons:%s uniqueKey:%s",
+                      System.currentTimeMillis() - start, uniqueKey),
                   e);
               RuntimeException exception =
                   new RuntimeException("PemjaUtils.invoke Exception:" + e.getMessage(), e);
@@ -129,24 +114,35 @@ public class PemjaUtils {
   public static void invokeAsync(PemjaConfig config, Object... input) {
     String uniqueKey = config.getClassName() + "_" + Md5Utils.md5Of(UUID.randomUUID().toString());
     log.info(
-        "PemjaUtils.invokeAsync uniqueKey:{} config:{} input:{}",
+        "PemjaUtils.invokeAsync uniqueKey:{} className:{} method:{} projectId:{}",
         uniqueKey,
-        JSONObject.toJSONString(config),
-        JSONObject.toJSONString(input));
+        config.getClassName(),
+        config.getMethod(),
+        config.getProjectId());
+    Long start = System.currentTimeMillis();
+    invokeMethod(config, uniqueKey, input);
+    log.info(
+        "PemjaUtils.invokeAsync succeed cons:{} uniqueKey:{}",
+        System.currentTimeMillis() - start,
+        uniqueKey);
+  }
+
+  private static Object invokeMethod(PemjaConfig config, String uniqueKey, Object... input) {
+    synchronized (PYTHON_STATE_LOCK) {
+      return invokeMethodInternal(config, uniqueKey, input);
+    }
+  }
+
+  private static Object invokeMethodInternal(
+      PemjaConfig config, String uniqueKey, Object... input) {
     PythonInterpreter interpreter = null;
     try {
-      Long start = System.currentTimeMillis();
       interpreter = getPythonInterpreter(config, uniqueKey);
-      interpreter.invokeMethod(uniqueKey, config.getMethod(), input);
-      log.info(
-          "PemjaUtils.invokeAsync succeed cons:{} uniqueKey:{} config:{}",
-          System.currentTimeMillis() - start,
-          uniqueKey,
-          JSONObject.toJSONString(config));
+      return interpreter.invokeMethod(uniqueKey, config.getMethod(), input);
     } finally {
       if (interpreter != null) {
         interpreter.close();
-        log.info("PemjaUtils.invokeAsync interpreter close uniqueKey:" + uniqueKey);
+        log.info("PemjaUtils.invokeMethod interpreter close uniqueKey:" + uniqueKey);
       }
     }
   }
@@ -157,10 +153,18 @@ public class PemjaUtils {
         newPythonInterpreter(config.getPythonExec(), config.getPythonPaths());
     log.info("PemjaUtils.getPythonInterpreter newPythonInterpreter uniqueKey:{}", uniqueKey);
     if (config.getProjectId() != null) {
+      String projectId = String.valueOf(config.getProjectId());
+      String hostAddr = StringUtils.defaultString(config.getHostAddr());
+      interpreter.exec("import os");
+      interpreter.exec(
+          String.format(
+              "os.environ['KAG_PROJECT_ID']=%s; os.environ['KAG_PROJECT_HOST_ADDR']=%s",
+              JSONObject.toJSONString(projectId), JSONObject.toJSONString(hostAddr)));
       interpreter.exec("from kag.bridge.spg_server_bridge import init_kag_config");
       interpreter.exec(
           String.format(
-              "init_kag_config(\"%s\",\"%s\")", config.getProjectId(), config.getHostAddr()));
+              "init_kag_config(%s,%s)",
+              JSONObject.toJSONString(projectId), JSONObject.toJSONString(hostAddr)));
     }
     Long start = System.currentTimeMillis();
     log.info("PemjaUtils.getPythonInterpreter before exec uniqueKey:{}", uniqueKey);

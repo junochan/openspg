@@ -48,6 +48,7 @@ import com.antgroup.openspg.server.common.model.ref.RefTypeEnum;
 import com.antgroup.openspg.server.common.model.ref.RefedTypeEnum;
 import com.antgroup.openspg.server.common.model.usermodel.UserModelDTO;
 import com.antgroup.openspg.server.common.service.config.DefaultValue;
+import com.antgroup.openspg.server.common.service.project.GraphStoreUrlUtils;
 import com.antgroup.openspg.server.common.service.project.ProjectRepository;
 import com.antgroup.openspg.server.common.service.project.ProjectService;
 import com.antgroup.openspg.server.core.schema.service.alter.sync.BaseSchemaSyncer;
@@ -69,6 +70,8 @@ import org.springframework.web.util.UriComponentsBuilder;
 @Service
 @Slf4j
 public class ProjectManagerImpl implements ProjectManager {
+
+  private static final String NEO4J_GRAPH_STORE = "neo4j";
 
   @Autowired private ProjectRepository projectRepository;
   @Autowired private ProjectService projectService;
@@ -291,8 +294,15 @@ public class ProjectManagerImpl implements ProjectManager {
     String user = uriComponents.getQueryParams().getFirst(Neo4jConstants.USER);
     String password = uriComponents.getQueryParams().getFirst(Neo4jConstants.PASSWORD);
     JSONObject graphStore = config.getJSONObject(CommonConstants.GRAPH_STORE);
+    if (graphStore == null) {
+      return;
+    }
     if (graphStore.containsKey(Neo4jConstants.URI)) {
       host = graphStore.getString(Neo4jConstants.URI);
+      uriComponents = UriComponentsBuilder.fromUriString(host).build();
+    }
+    if (!NEO4J_GRAPH_STORE.equalsIgnoreCase(uriComponents.getScheme())) {
+      return;
     }
     if (graphStore.containsKey(Neo4jConstants.USER)) {
       user = graphStore.getString(Neo4jConstants.USER);
@@ -322,6 +332,9 @@ public class ProjectManagerImpl implements ProjectManager {
       uriComponents = UriComponentsBuilder.fromUriString(host).build();
     } else {
       graphStore.put(Neo4jConstants.URI, host);
+    }
+    if (!NEO4J_GRAPH_STORE.equalsIgnoreCase(uriComponents.getScheme())) {
+      return;
     }
     if (graphStore.containsKey(Neo4jConstants.USER)) {
       user = graphStore.getString(Neo4jConstants.USER);
@@ -379,8 +392,17 @@ public class ProjectManagerImpl implements ProjectManager {
 
   @Override
   public String getSearchEngineUrl(Long projectId) {
-    // For Neo4j, GraphStore and SearchEngine are the same.
-    return getGraphStoreUrl(projectId);
+    Project project = projectService.queryById(projectId);
+    if (project == null) {
+      return defaultValue.getSearchEngineUrl();
+    }
+    String graphStoreUrl = getGraphStoreUrl(projectId);
+    UriComponents graphStoreUri = UriComponentsBuilder.fromUriString(graphStoreUrl).build();
+    if (NEO4J_GRAPH_STORE.equalsIgnoreCase(graphStoreUri.getScheme())) {
+      return graphStoreUrl;
+    }
+    return GraphStoreUrlUtils.buildProjectSearchEngineUrl(
+        defaultValue.getSearchEngineUrl(), project.getNamespace());
   }
 
   @Override

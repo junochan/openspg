@@ -24,7 +24,8 @@ import com.antgroup.openspg.builder.model.record.BaseRecord;
 import com.antgroup.openspg.builder.model.record.RecordAlterOperationEnum;
 import com.antgroup.openspg.builder.model.record.SubGraphRecord;
 import com.antgroup.openspg.builder.runner.local.physical.sink.BaseSinkWriter;
-import com.antgroup.openspg.cloudext.impl.graphstore.neo4j.Neo4jStoreClient;
+import com.antgroup.openspg.cloudext.interfaces.graphstore.BaseLPGGraphStoreClient;
+import com.antgroup.openspg.cloudext.interfaces.graphstore.GraphStoreClientDriverManager;
 import com.antgroup.openspg.cloudext.interfaces.graphstore.model.lpg.record.EdgeRecord;
 import com.antgroup.openspg.cloudext.interfaces.graphstore.model.lpg.record.LPGPropertyRecord;
 import com.antgroup.openspg.cloudext.interfaces.graphstore.model.lpg.record.VertexRecord;
@@ -47,7 +48,7 @@ public class Neo4jSinkWriter extends BaseSinkWriter<Neo4jSinkNodeConfig> {
   private static final int NUM_THREADS = 60;
 
   private ExecuteNode node = new ExecuteNode();
-  private Neo4jStoreClient client;
+  private BaseLPGGraphStoreClient client;
   private Project project;
   private static final String DOT = ".";
 
@@ -77,7 +78,9 @@ public class Neo4jSinkWriter extends BaseSinkWriter<Neo4jSinkNodeConfig> {
     if (context.getExecuteNodes() != null) {
       this.node = context.getExecuteNodes().get(getId());
     }
-    client = new Neo4jStoreClient(context.getGraphStoreUrl());
+    client =
+        (BaseLPGGraphStoreClient)
+            GraphStoreClientDriverManager.getClient(context.getGraphStoreUrl());
     project = JSON.parseObject(context.getProject(), Project.class);
   }
 

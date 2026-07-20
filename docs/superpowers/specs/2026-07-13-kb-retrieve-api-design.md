@@ -9,18 +9,18 @@ The existing OpenSPG server already exposes low-level search APIs under `/public
 ## Goals
 
 - Add stable retrieval endpoints under `/api/kb/retrieve/*`.
-- Support multi-project retrieval using `kbIds` or `projectIds`, with `kbIds` treated as project ids for this first OpenSPG-side slice.
+- Support multi-project retrieval using `kbIds`, `knowledgeIds`, or `projectIds`, with all three treated as project ids for this first OpenSPG-side slice.
 - Normalize search results into `chunks`, `references`, `graph`, `rankTrace`, and `resultId`.
 - Support the current `knowledge-retrieve` skill's two retrieval shapes: text multi-hit material that can be mapped to `records[].segment.content`, and query-only graph retrieval that returns `entities`, `relationships`, `chunks`, and `references`.
-- Provide explicit, predictable behavior for unsupported vector embedding: vector retrieval requires `queryVector` until a server-side embedding service is added.
+- Accept plain `query` text for vector, graph, and hybrid retrieval. OpenSPG embeds query text using the project's configured vectorizer before issuing vector search.
 - Keep old `/public/v1/search/*` APIs unchanged.
 
 ## Non-Goals
 
 - No document import/upsert/delete/status APIs in this slice.
-- No server-side query embedding unless the caller passes `queryVector`.
+- No standalone embedding management API in this slice; query embedding is only an internal retrieval step.
 - No KAG planner/QA answer synthesis.
-- No persistence for large result detail beyond a small in-memory `resultId` cache suitable for immediate follow-up calls.
+- No persistence for large result detail beyond a bounded, ten-minute in-memory `resultId` cache suitable for immediate follow-up calls.
 
 ## API Surface
 
@@ -37,13 +37,14 @@ Request fields:
 - `query`: user query text.
 - `projectIds`: OpenSPG project ids.
 - `kbIds`: alias for OpenSPG project ids in this first slice.
+- `knowledgeIds`: compatibility alias for OpenSPG project ids.
 - `topK`: requested maximum results, default 10.
-- `filters`: metadata filters accepted and echoed in trace; first implementation does not push all arbitrary filters down to every backend.
+- `filters`: metadata filters accepted and echoed in trace; this first implementation does not push all arbitrary filters down to every backend.
 - `labelConstraints`: optional text search labels.
-- `vectorLabel`, `vectorPropertyKey`, `queryVector`, `efSearch`: vector retrieval inputs.
+- `vectorLabel`, `vectorPropertyKey`, optional `queryVector`, `efSearch`: vector retrieval controls. If `queryVector` is absent, OpenSPG vectorizes `query` with the scoped project's vectorizer.
 - `entityIds`, `entityType`, `depth`, `direction`: graph retrieval seed inputs.
 - `mode`, `modes`, `returnGraph`: graph and hybrid retrieval controls. `mode=hybrid` is accepted for the skill-compatible graph flow.
-- `includeReferences`, `includeChunkContent`, `onlyNeedContext`: accepted for skill-compatible graph requests; the first implementation uses them to decide whether references and chunk content are included, not to invoke answer generation.
+- `includeReferences`, `includeChunkContent`, `onlyNeedContext`: accepted for skill-compatible graph requests. Setting `includeChunkContent=false` removes content from chunks, references, records, and their top-level content metadata; these fields do not invoke answer generation.
 
 Response fields:
 
@@ -67,28 +68,32 @@ Create a focused retrieval manager in `server/biz/service` and a controller in `
 The manager reuses existing OpenSPG backend clients:
 
 - Text: `IdxDataQueryService` with `FullTextSearchQuery` per project.
-- Vector: `IdxDataQueryService` with `VectorSearchQuery` per project, requiring `queryVector`.
+- Vector: resolve candidate vector targets from `vectorLabel`, `labelConstraints`, `entityType`, or project schema; embed `query` through the project vectorizer when `queryVector` is absent; then call `IdxDataQueryService` with `VectorSearchQuery` per project/target.
 - Graph: when seed entities are provided, use `LPGDataQueryService` with `VertexLPGRecordQuery` or `OneHopLPGRecordQuery`. When only `query` is provided, first run text search across the scoped projects to discover seed records, then expand their one-hop graph and normalize the result. This is required for the current-user graph skill flow, which sends a user question rather than internal entity ids.
-- Hybrid: run selected modes, merge by chunk/reference/entity id, and rank by score.
+- Hybrid: run only the selected modes from the same `query`, including query embedding for vector and query-driven seed discovery for graph. Cross-mode and cross-project chunk lists are merged with reciprocal rank fusion; IDs include project, label, and record ID so records from different labels are not collapsed.
 
 The first implementation treats `kbIds` and `projectIds` as the same id space. icbp maps local knowledge ids to OpenSPG projects before calling OpenSPG directly.
 
-## Error Handling
+## Access And Error Handling
 
-- Empty project scope returns an empty response with a clear message.
-- Vector requests without `queryVector` return an empty response with message `queryVector is required until server-side embedding is configured`.
+- The image's `AclFilter` protects `/api/kb/*`; callers need an authenticated OpenSPG session. The controller additionally requires `MEMBER` access to every requested OpenSPG project and repeats that check for cached result lookup. Super accounts retain the existing platform-level bypass.
+- The icbp gateway remains responsible for calculating allowed knowledge/project/document scope and filtering returned evidence before it calls OpenSPG, as defined by the source workbook. OpenClaw calls icbp rather than OpenSPG directly.
+- Empty or non-positive project scope, missing mode-specific query inputs, invalid direction/modes, non-finite or oversized vectors, and `efSearch < topK` return HTTP 400.
+- Vector requests without `queryVector` embed `query` using the project vectorizer. If vectorizer configuration or vector labels cannot be resolved, the response keeps text/graph results when possible and records a warning in `rankTrace.warnings`.
 - Per-project failures are recorded in `rankTrace.warnings`; other projects still return results.
-- Graph retrieval without explicit entity seeds attempts query-driven seed discovery. If no seed records are found, it returns an empty graph with message `no graph seeds found for query`.
+- Graph retrieval without explicit entity seeds attempts query-driven seed discovery and includes those seed chunks/references in the response. If no seeds are found, it returns an empty graph with a warning.
+- Graph expansion is limited to 10 one-hop seeds. Output is capped at 500 entities and 1,000 relationships per response, and relationships whose retained endpoints are absent are removed; truncation is reported in `rankTrace.warnings`.
+- All Pemja calls are serialized because KAG initialization uses process-level Python environment/config state. Pemja INFO logs contain class/method/project identifiers but not vectorizer credentials or user query payloads.
 
 ## Testing
 
 - Unit-test request scope resolution and topK defaults.
 - Unit-test normalization from `IdxRecord` to chunk/reference output.
 - Unit-test hybrid deduplication and trace generation.
-- Unit-test vector missing-query-vector behavior.
+- Unit-test query-driven vector target resolution and query-vector fallback behavior.
 - Compile the touched Maven modules.
 - After container sync, verify endpoint reachability with `curl` against `release-openspg-server:8887`.
 
 ## Deployment
 
-Build the OpenSPG server artifact from `~/workspace/openspg`. Copy the updated executable jar or compiled classes into `release-openspg-server`, restart the service, and verify `/api/kb/retrieve/text` responds.
+Build the touched modules from `~/workspace/openspg`, then run `dev/release/server/overlay_kb_retrieval.py` against the complete original container Jar. Deploy the overlay output, not the local executable Jar: the image contains 12 `openspgapp` modules that are required by the bundled frontend but are not produced by the open-source Maven reactor. Restart `release-openspg-server`, verify the UI has no failed HTTP requests, then run authenticated smoke tests for all retrieval routes.

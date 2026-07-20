@@ -32,6 +32,7 @@ import org.neo4j.driver.Record;
 import org.neo4j.driver.Result;
 import org.neo4j.driver.Session;
 import org.neo4j.driver.SessionConfig;
+import org.neo4j.driver.exceptions.ClientException;
 
 @Slf4j
 public class Neo4jIndexUtils {
@@ -271,6 +272,7 @@ public class Neo4jIndexUtils {
           String.format("topk must be positive; %d is invalid", topk));
     if (topk == -1) topk = 10;
     if (indexName == null) indexName = "_default_text_index";
+    String originalQueryString = queryString;
     queryString = Neo4jCommonUtils.makeLuceneQuery(queryString);
     boolean hasLabelConstraints = labelConstraints != null && !labelConstraints.isEmpty();
     StringBuilder sb = new StringBuilder();
@@ -302,7 +304,111 @@ public class Neo4jIndexUtils {
             tx.commit();
             return records;
           });
+    } catch (ClientException e) {
+      if (!isTooManyClauses(e)) {
+        throw e;
+      }
+      String fallbackQuery =
+          buildTextSearchFallbackQuery(
+              originalQueryString,
+              labelConstraints,
+              getFulltextIndexProperties(indexName),
+              page,
+              topk);
+      log.warn("fulltext search exceeded clause limit, fallback to property contains search");
+      log.info("search fallback:" + fallbackQuery);
+      try (Session session = driver.session(SessionConfig.forDatabase(database))) {
+        return session.readTransaction(
+            tx -> {
+              Result result = tx.run(fallbackQuery);
+              List<Record> records = result.list();
+              tx.commit();
+              return records;
+            });
+      }
     }
+  }
+
+  static String buildTextSearchFallbackQuery(
+      @NonNull String queryString, @Nullable List<String> labelConstraints, int page, int topk) {
+    return buildTextSearchFallbackQuery(
+        queryString, labelConstraints, Collections.emptyList(), page, topk);
+  }
+
+  static String buildTextSearchFallbackQuery(
+      @NonNull String queryString,
+      @Nullable List<String> labelConstraints,
+      @Nullable List<String> propertyKeys,
+      int page,
+      int topk) {
+    boolean hasLabelConstraints = labelConstraints != null && !labelConstraints.isEmpty();
+    boolean hasPropertyKeys = propertyKeys != null && !propertyKeys.isEmpty();
+    StringBuilder sb = new StringBuilder();
+    sb.append("MATCH (node)");
+    sb.append("\nWHERE ");
+    if (hasLabelConstraints) {
+      int index = 0;
+      sb.append("(node:");
+      for (String labelConstraint : labelConstraints) {
+        sb.append(
+            String.format(
+                "%s%s",
+                index++ > 0 ? "|" : "", Neo4jCommonUtils.escapeNeo4jIdentifier(labelConstraint)));
+      }
+      sb.append(") AND ");
+    }
+    if (hasPropertyKeys) {
+      sb.append("any(key IN [");
+      int index = 0;
+      for (String propertyKey : propertyKeys) {
+        sb.append(index++ > 0 ? ", " : "");
+        sb.append(Neo4jCommonUtils.escapeNeo4jStringLiteral(propertyKey));
+      }
+      sb.append("] ");
+    } else {
+      sb.append("any(key IN [key IN keys(node) WHERE NOT toLower(key) ENDS WITH \"vector\"] ");
+    }
+    sb.append("WHERE node[key] IS NOT NULL AND toString(node[key]) CONTAINS ");
+    sb.append(Neo4jCommonUtils.escapeNeo4jStringLiteral(queryString));
+    sb.append(")");
+    sb.append("\nRETURN node, 1.0 AS score");
+    sb.append(String.format("\nSKIP %d LIMIT %d", page, topk));
+    return sb.toString();
+  }
+
+  private List<String> getFulltextIndexProperties(@NonNull String indexName) {
+    String query =
+        String.format(
+            "SHOW FULLTEXT INDEXES YIELD name, properties WHERE name = %s RETURN properties",
+            Neo4jCommonUtils.escapeNeo4jStringLiteral(indexName));
+    try (Session session = driver.session(SessionConfig.forDatabase(database))) {
+      return session.readTransaction(
+          tx -> {
+            Result result = tx.run(query);
+            if (!result.hasNext()) {
+              tx.commit();
+              return Collections.emptyList();
+            }
+            List<String> properties =
+                result.next().get("properties").asList(value -> value.asString());
+            tx.commit();
+            return properties;
+          });
+    } catch (ClientException e) {
+      log.warn("failed to load fulltext index properties for fallback, index: {}", indexName, e);
+      return Collections.emptyList();
+    }
+  }
+
+  private static boolean isTooManyClauses(Throwable throwable) {
+    while (throwable != null) {
+      String message = throwable.getMessage();
+      if (message != null && message.contains("TooManyClauses")) {
+        return true;
+      }
+      throwable = throwable.getCause();
+    }
+    return false;
   }
 
   public List<Record> vectorSearch(

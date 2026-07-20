@@ -42,7 +42,7 @@ public class SearchManagerImpl implements SearchManager {
 
   @Override
   public List<IdxRecord> spgTypeSearch(SPGTypeSearchRequest request) {
-    String searchEngineUrl = projectManager.getGraphStoreUrl(request.getProjectId());
+    String searchEngineUrl = projectManager.getSearchEngineUrl(request.getProjectId());
     IdxDataQueryService searchEngineClient = getSearchEngineClient(searchEngineUrl);
     SearchRequest searchRequest = new SearchRequest();
     searchRequest.setQuery(
@@ -58,7 +58,7 @@ public class SearchManagerImpl implements SearchManager {
 
   @Override
   public List<IdxRecord> textSearch(TextSearchRequest request) {
-    String searchEngineUrl = projectManager.getGraphStoreUrl(request.getProjectId());
+    String searchEngineUrl = projectManager.getSearchEngineUrl(request.getProjectId());
     IdxDataQueryService searchEngineClient = getSearchEngineClient(searchEngineUrl);
     String queryString = request.getQueryString();
     if (queryString == null) queryString = StringUtils.EMPTY;
@@ -85,7 +85,7 @@ public class SearchManagerImpl implements SearchManager {
 
   @Override
   public List<IdxRecord> vectorSearch(VectorSearchRequest request) {
-    String searchEngineUrl = projectManager.getGraphStoreUrl(request.getProjectId());
+    String searchEngineUrl = projectManager.getSearchEngineUrl(request.getProjectId());
     IdxDataQueryService searchEngineClient = getSearchEngineClient(searchEngineUrl);
     String label = request.getLabel();
     if (label == null) label = StringUtils.EMPTY;
@@ -106,7 +106,7 @@ public class SearchManagerImpl implements SearchManager {
 
   @Override
   public List<IdxRecord> customSearch(CustomSearchRequest request) {
-    String searchEngineUrl = projectManager.getGraphStoreUrl(request.getProjectId());
+    String searchEngineUrl = projectManager.getSearchEngineUrl(request.getProjectId());
     IdxDataQueryService searchEngineClient = getSearchEngineClient(searchEngineUrl);
     String customQuery = request.getCustomQuery();
     SearchRequest searchRequest = new SearchRequest();

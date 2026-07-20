@@ -16,6 +16,8 @@ package com.antgroup.openspg.server.core.schema.service.alter.sync;
 import com.alibaba.fastjson.JSON;
 import com.alibaba.fastjson.JSONObject;
 import com.antgroup.openspg.cloudext.impl.graphstore.neo4j.Neo4jConstants;
+import com.antgroup.openspg.cloudext.interfaces.graphstore.GraphStoreClient;
+import com.antgroup.openspg.cloudext.interfaces.graphstore.GraphStoreClientDriverManager;
 import com.antgroup.openspg.common.util.StringUtils;
 import com.antgroup.openspg.common.util.neo4j.Neo4jAdminUtils;
 import com.antgroup.openspg.common.util.neo4j.Neo4jCommonUtils;
@@ -31,6 +33,8 @@ import org.springframework.web.util.UriComponentsBuilder;
 @Slf4j
 public class Neo4jSyncer extends BaseSchemaSyncer {
 
+  private static final String NEO4J_GRAPH_STORE = "neo4j";
+
   @Autowired private ProjectService projectService;
 
   @Override
@@ -39,6 +43,11 @@ public class Neo4jSyncer extends BaseSchemaSyncer {
     int vectorDimensions = getVectorDimensions(project);
     String url = projectService.getGraphStoreUrl(projectId);
     UriComponents uriComponents = UriComponentsBuilder.fromUriString(url).build();
+    if (!NEO4J_GRAPH_STORE.equalsIgnoreCase(uriComponents.getScheme())) {
+      GraphStoreClient graphStoreClient = GraphStoreClientDriverManager.getClient(url);
+      graphStoreClient.alterSchema(schemaEditCmd);
+      return;
+    }
     String database = uriComponents.getQueryParams().getFirst(Neo4jConstants.DATABASE);
     String host =
         String.format(

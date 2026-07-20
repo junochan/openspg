@@ -28,6 +28,7 @@ import com.antgroup.openspg.server.common.model.project.Project;
 import com.antgroup.openspg.server.common.model.scheduler.SchedulerEnum;
 import com.antgroup.openspg.server.common.service.builder.BuilderJobService;
 import com.antgroup.openspg.server.common.service.config.DefaultValue;
+import com.antgroup.openspg.server.common.service.project.GraphStoreUrlUtils;
 import com.antgroup.openspg.server.common.service.project.ProjectService;
 import com.antgroup.openspg.server.core.scheduler.model.service.SchedulerInstance;
 import com.antgroup.openspg.server.core.scheduler.model.service.SchedulerJob;
@@ -89,13 +90,13 @@ public class ComputingEngineAsyncTask extends AsyncTaskExecuteTemplate {
 
   public JSONObject initExtension(BuilderJob builderJob, SchedulerInstance instance) {
     JSONObject extension = JSONObject.parseObject(builderJob.getComputingConf());
+    Project project = projectManager.queryById(builderJob.getProjectId());
     String command = extension.getString(BuilderConstant.COMMAND);
     String url =
         StringUtils.isBlank(value.getWebRequestUrl())
             ? value.getSchemaUrlHost()
             : value.getWebRequestUrl();
     if (StringUtils.isBlank(command) && !BuilderConstant.KAG_COMMAND.equals(builderJob.getType())) {
-      Project project = projectManager.queryById(builderJob.getProjectId());
       JSONObject config = CommonUtils.getKagBuilderConfig(project, builderJob, url);
       String input = CommonUtils.getKagBuilderInput(builderJob, instance.getSchedulerDate());
       extension.put(
@@ -117,13 +118,17 @@ public class ComputingEngineAsyncTask extends AsyncTaskExecuteTemplate {
             : RecordAlterOperationEnum.UPSERT.name();
     putOrDefault(extension, BuilderConstants.ALTER_OPERATION_OPTION, jobAction);
     putOrDefault(extension, BuilderConstants.LEAD_TO_OPTION, false);
-    putOrDefault(extension, BuilderConstants.GRAPH_STORE_URL_OPTION, value.getGraphStoreUrl());
-    putOrDefault(extension, BuilderConstants.SEARCH_ENGINE_URL_OPTION, value.getSearchEngineUrl());
-    putOrDefault(extension, BuilderConstants.MODEL_EXECUTE_NUM_OPTION, value.getModelExecuteNum());
     putOrDefault(
         extension,
-        BuilderConstants.PROJECT_OPTION,
-        JSON.toJSONString(projectManager.queryById(builderJob.getProjectId())));
+        BuilderConstants.GRAPH_STORE_URL_OPTION,
+        projectManager.getGraphStoreUrl(builderJob.getProjectId()));
+    putOrDefault(
+        extension,
+        BuilderConstants.SEARCH_ENGINE_URL_OPTION,
+        GraphStoreUrlUtils.buildProjectSearchEngineUrl(
+            value.getSearchEngineUrl(), project.getNamespace()));
+    putOrDefault(extension, BuilderConstants.MODEL_EXECUTE_NUM_OPTION, value.getModelExecuteNum());
+    putOrDefault(extension, BuilderConstants.PROJECT_OPTION, JSON.toJSONString(project));
     return extension;
   }
 
