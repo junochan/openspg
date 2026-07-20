@@ -19,6 +19,7 @@ import com.antgroup.openspg.common.util.RetryerUtil;
 import com.antgroup.openspg.common.util.SimpleThreadFactory;
 import com.antgroup.openspg.common.util.TraceCallableWrapper;
 import com.antgroup.openspg.common.util.pemja.model.PemjaConfig;
+import com.antgroup.openspg.common.util.pemja.worker.PythonWorkerRuntime;
 import com.github.rholder.retry.Retryer;
 import java.util.Map;
 import java.util.UUID;
@@ -42,6 +43,20 @@ public class PemjaUtils {
   private static final Object PYTHON_STATE_LOCK = new Object();
 
   public static Object invoke(PemjaConfig config, Object... input) {
+    if (PythonWorkerRuntime.isEnabled()) {
+      try {
+        return PythonWorkerRuntime.invoke(config, input);
+      } catch (RuntimeException e) {
+        if (!PythonWorkerRuntime.isFallbackToPemja()) {
+          throw e;
+        }
+        log.warn("Python worker invoke failed, fallback to Pemja", e);
+      }
+    }
+    return invokeByPemja(config, input);
+  }
+
+  static Object invokeByPemja(PemjaConfig config, Object... input) {
     String md5 = Md5Utils.md5Of(UUID.randomUUID().toString());
     String uniqueKey = config.getClassName() + "_" + md5;
     log.info(

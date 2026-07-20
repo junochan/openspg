@@ -36,6 +36,13 @@ HOSTS_FILE=${OPENSPG_HOSTS_FILE:-/etc/hosts}
 NEO4J_CONTAINER_HOST=${OPENSPG_NEO4J_CONTAINER_HOST:-release-openspg-neo4j}
 SCHEDULER_HANDLER_TYPE=${OPENSPG_SCHEDULER_HANDLER_TYPE:-disabled}
 SCHEDULER_METADATA_STORE_TYPE=${OPENSPG_SCHEDULER_METADATA_STORE_TYPE:-local}
+PYTHON_WORKER_ENABLED=${OPENSPG_PYTHON_WORKER_ENABLED:-true}
+PYTHON_WORKER_HOST=${OPENSPG_PYTHON_WORKER_HOST:-127.0.0.1}
+PYTHON_WORKER_BASE_PORT=${OPENSPG_PYTHON_WORKER_BASE_PORT:-19080}
+PYTHON_WORKER_SIZE=${OPENSPG_PYTHON_WORKER_SIZE:-4}
+PYTHON_WORKER_INVOKE_TIMEOUT_SECONDS=${OPENSPG_PYTHON_WORKER_INVOKE_TIMEOUT_SECONDS:-540}
+PYTHON_WORKER_START_TIMEOUT_SECONDS=${OPENSPG_PYTHON_WORKER_START_TIMEOUT_SECONDS:-30}
+PYTHON_WORKER_FALLBACK_TO_PEMJA=${OPENSPG_PYTHON_WORKER_FALLBACK_TO_PEMJA:-true}
 NO_AUTH_CHECK_WHITELIST=${OPENSPG_NO_AUTH_CHECK_WHITELIST:-'/*;/img/**;/v1/accounts/login;/public/**;/v1/datas/**;/v1/chat/completions/{:\\w+};/v1/app/access_token/{:\\w+};/v1/configs/FEEDBACK_REASON/version/**;/v1/feedback;/api/kb/**'}
 WINDOWS_FIREWALL_RULE_NAME=${OPENSPG_WINDOWS_FIREWALL_RULE_NAME:-OpenSPG Local Server $WINDOWS_PROXY_PORT}
 
@@ -477,7 +484,14 @@ run_server() {
     --scheduler.handler.process.period=300 \
     "--python.exec=$PYTHON_EXEC" \
     "--python.paths=$python_paths/" \
-    --python.env=kag.
+    --python.env=kag. \
+    "--python.worker.enabled=$PYTHON_WORKER_ENABLED" \
+    "--python.worker.host=$PYTHON_WORKER_HOST" \
+    "--python.worker.basePort=$PYTHON_WORKER_BASE_PORT" \
+    "--python.worker.size=$PYTHON_WORKER_SIZE" \
+    "--python.worker.invokeTimeoutSeconds=$PYTHON_WORKER_INVOKE_TIMEOUT_SECONDS" \
+    "--python.worker.startTimeoutSeconds=$PYTHON_WORKER_START_TIMEOUT_SECONDS" \
+    "--python.worker.fallbackToPemja=$PYTHON_WORKER_FALLBACK_TO_PEMJA"
 }
 
 start_server() {

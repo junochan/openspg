@@ -30,6 +30,8 @@ public class PemjaConfig {
 
   private String pythonPaths;
 
+  private String pythonEnv;
+
   private String modulePath;
 
   private String className;
@@ -58,6 +60,7 @@ public class PemjaConfig {
     this.pythonExec = pythonExec;
     this.pythonPaths = pythonPaths;
     pythonEnv = StringUtils.isBlank(pythonEnv) ? CommonConstant.KAG : pythonEnv;
+    this.pythonEnv = pythonEnv;
     this.modulePath = pythonEnv + modulePath;
     this.className = className;
     this.method = method;

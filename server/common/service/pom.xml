@@ -33,6 +33,10 @@
       <artifactId>api-http-client</artifactId>
     </dependency>
     <dependency>
+      <groupId>com.antgroup.openspg</groupId>
+      <artifactId>common-util</artifactId>
+    </dependency>
+    <dependency>
       <groupId>com.antgroup.openspg.cloudext</groupId>
       <artifactId>cloudext-interface-graph-store</artifactId>
     </dependency>

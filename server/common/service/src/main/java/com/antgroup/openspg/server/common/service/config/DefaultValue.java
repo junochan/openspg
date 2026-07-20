@@ -56,6 +56,27 @@ public class DefaultValue {
   @Value("${python.env:}")
   private String pythonEnv;
 
+  @Value("${python.worker.enabled:false}")
+  private Boolean pythonWorkerEnabled;
+
+  @Value("${python.worker.host:127.0.0.1}")
+  private String pythonWorkerHost;
+
+  @Value("${python.worker.basePort:19080}")
+  private Integer pythonWorkerBasePort;
+
+  @Value("${python.worker.size:4}")
+  private Integer pythonWorkerSize;
+
+  @Value("${python.worker.invokeTimeoutSeconds:540}")
+  private Integer pythonWorkerInvokeTimeoutSeconds;
+
+  @Value("${python.worker.startTimeoutSeconds:30}")
+  private Integer pythonWorkerStartTimeoutSeconds;
+
+  @Value("${python.worker.fallbackToPemja:true}")
+  private Boolean pythonWorkerFallbackToPemja;
+
   @Value("${objectStorage.builder.bucketName:}")
   private String builderBucketName;
 

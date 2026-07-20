@@ -160,6 +160,25 @@ fi
         )
         self.assertIn("--scheduler.handler.process.period=300", script)
 
+    def test_start_can_enable_python_worker_pool(self):
+        script = SCRIPT.read_text(encoding="utf-8")
+
+        self.assertIn(
+            "PYTHON_WORKER_ENABLED=${OPENSPG_PYTHON_WORKER_ENABLED:-true}",
+            script,
+        )
+        self.assertIn(
+            "PYTHON_WORKER_SIZE=${OPENSPG_PYTHON_WORKER_SIZE:-4}",
+            script,
+        )
+        self.assertIn('"--python.worker.enabled=$PYTHON_WORKER_ENABLED"', script)
+        self.assertIn('"--python.worker.size=$PYTHON_WORKER_SIZE"', script)
+        self.assertIn('"--python.worker.basePort=$PYTHON_WORKER_BASE_PORT"', script)
+        self.assertIn(
+            '"--python.worker.invokeTimeoutSeconds=$PYTHON_WORKER_INVOKE_TIMEOUT_SECONDS"',
+            script,
+        )
+
     def test_start_loads_database_and_storage_settings_from_spring_config_file(self):
         script = SCRIPT.read_text(encoding="utf-8")
 
