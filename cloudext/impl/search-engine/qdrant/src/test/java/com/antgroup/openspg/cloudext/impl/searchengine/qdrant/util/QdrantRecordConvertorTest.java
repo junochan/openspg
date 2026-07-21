@@ -55,4 +55,18 @@ class QdrantRecordConvertorTest {
     assertTrue(QdrantVectorUtils.isVectorField("_name_vector"));
     assertFalse(QdrantVectorUtils.isVectorField("name"));
   }
+
+  @Test
+  void shouldDefensivelyCopyFloatArrayVectors() {
+    float[] sourceVector = new float[] {0.1F, 0.2F};
+    Map<String, Object> fields = new LinkedHashMap<>();
+    fields.put("_name_vector", sourceVector);
+
+    IdxRecord record = new IdxRecord("Person", "alice-1", 0.0D, fields);
+
+    QdrantPoint point = QdrantRecordConvertor.toPoint(record, "SmartIMS");
+    sourceVector[0] = 9.9F;
+
+    assertArrayEquals(new float[] {0.1F, 0.2F}, point.getVectors().get("_name_vector"));
+  }
 }

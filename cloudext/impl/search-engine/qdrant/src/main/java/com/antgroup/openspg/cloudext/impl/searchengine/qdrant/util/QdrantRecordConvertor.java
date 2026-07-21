@@ -52,7 +52,7 @@ public final class QdrantRecordConvertor {
 
   private static float[] toFloatArray(Object value) {
     if (value instanceof float[]) {
-      return (float[]) value;
+      return ((float[]) value).clone();
     }
     if (value instanceof double[]) {
       double[] vector = (double[]) value;
