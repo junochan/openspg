@@ -102,7 +102,14 @@ public class GraphStoreUrlUtilsTest {
     Assertions.assertEquals("qdrant", uri.getScheme());
     Assertions.assertEquals("qdrant-host", uri.getHost());
     Assertions.assertEquals(6333, uri.getPort());
+    Assertions.assertEquals("http", uri.getQueryParams().getFirst("scheme"));
     Assertions.assertEquals("SmartIMS", uri.getQueryParams().getFirst("namespace"));
     Assertions.assertEquals("openspg", uri.getQueryParams().getFirst("collectionPrefix"));
+  }
+
+  @Test
+  public void buildProjectSearchEngineUrlKeepsBlankDefaultUrl() {
+    Assertions.assertEquals("", GraphStoreUrlUtils.buildProjectSearchEngineUrl("", "SmartIMS"));
+    Assertions.assertNull(GraphStoreUrlUtils.buildProjectSearchEngineUrl(null, "SmartIMS"));
   }
 }

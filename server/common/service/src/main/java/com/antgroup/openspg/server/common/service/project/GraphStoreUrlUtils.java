@@ -60,6 +60,9 @@ public final class GraphStoreUrlUtils {
   }
 
   public static String buildProjectSearchEngineUrl(String defaultUrl, String namespace) {
+    if (StringUtils.isBlank(defaultUrl)) {
+      return defaultUrl;
+    }
     MultiValueMap<String, String> queryParams = getQueryParams(defaultUrl);
     UriComponents uriComponents = UriComponentsBuilder.fromUriString(defaultUrl).build();
     if (NEO4J_SCHEME.equalsIgnoreCase(uriComponents.getScheme())
