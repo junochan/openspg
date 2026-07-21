@@ -16,6 +16,8 @@ package com.antgroup.openspg.cloudext.impl.searchengine.qdrant.util;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
+import java.util.Arrays;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 
 class QdrantCollectionNameUtilsTest {
@@ -31,5 +33,20 @@ class QdrantCollectionNameUtilsTest {
   void shouldBuildCollectionNameWithoutBlankNamespace() {
     assertEquals(
         "openspg_person", QdrantCollectionNameUtils.toCollectionName("openspg", null, "Person"));
+  }
+
+  @Test
+  void shouldSelectOnlyCollectionsForPrefixAndNamespace() {
+    List<String> collectionNames =
+        Arrays.asList(
+            "openspg_smartims_person",
+            "openspg_smartims_company",
+            "openspg_other_person",
+            "other_smartims_person",
+            "openspg_smartims2_person");
+
+    assertEquals(
+        Arrays.asList("openspg_smartims_person", "openspg_smartims_company"),
+        QdrantCollectionNameUtils.filterCollectionNames("OpenSPG", "SmartIMS", collectionNames));
   }
 }

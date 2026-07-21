@@ -67,4 +67,23 @@ class QdrantResponseConvertorTest {
     assertEquals(null, record.getDocId());
     assertTrue(record.getFields().isEmpty());
   }
+
+  @Test
+  void shouldConvertCollectionListToNames() {
+    String content =
+        "{"
+            + "\"result\":{"
+            + "\"collections\":["
+            + "{\"name\":\"openspg_smartims_person\"},"
+            + "{\"name\":\"openspg_smartims_company\"}"
+            + "]"
+            + "}"
+            + "}";
+
+    List<String> collectionNames = QdrantResponseConvertor.toCollectionNames(content);
+
+    assertEquals(2, collectionNames.size());
+    assertEquals("openspg_smartims_person", collectionNames.get(0));
+    assertEquals("openspg_smartims_company", collectionNames.get(1));
+  }
 }

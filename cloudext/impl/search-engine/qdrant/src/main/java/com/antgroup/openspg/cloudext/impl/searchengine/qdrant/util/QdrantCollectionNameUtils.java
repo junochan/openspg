@@ -15,6 +15,8 @@
 package com.antgroup.openspg.cloudext.impl.searchengine.qdrant.util;
 
 import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
 import java.util.Locale;
 import java.util.stream.Collectors;
 import org.springframework.util.StringUtils;
@@ -28,6 +30,21 @@ public final class QdrantCollectionNameUtils {
         .filter(StringUtils::hasText)
         .map(QdrantCollectionNameUtils::normalize)
         .collect(Collectors.joining("_"));
+  }
+
+  public static List<String> filterCollectionNames(
+      String prefix, String namespace, List<String> collectionNames) {
+    if (collectionNames == null || collectionNames.isEmpty()) {
+      return Collections.emptyList();
+    }
+    String baseName = toCollectionName(prefix, namespace, null);
+    if (!StringUtils.hasText(baseName)) {
+      return collectionNames;
+    }
+    String collectionPrefix = baseName + "_";
+    return collectionNames.stream()
+        .filter(name -> name != null && name.startsWith(collectionPrefix))
+        .collect(Collectors.toList());
   }
 
   private static String normalize(String value) {

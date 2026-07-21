@@ -14,12 +14,27 @@
 
 package com.antgroup.openspg.cloudext.impl.searchengine.qdrant;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.antgroup.openspg.cloudext.impl.searchengine.qdrant.client.QdrantCollectionClient;
+import com.antgroup.openspg.cloudext.impl.searchengine.qdrant.client.QdrantPointClient;
+import com.antgroup.openspg.cloudext.impl.searchengine.qdrant.model.QdrantCreateCollectionRequest;
+import com.antgroup.openspg.cloudext.impl.searchengine.qdrant.model.QdrantFilter;
+import com.antgroup.openspg.cloudext.impl.searchengine.qdrant.model.QdrantSearchRequest;
+import com.antgroup.openspg.cloudext.impl.searchengine.qdrant.model.QdrantUpsertRequest;
+import com.antgroup.openspg.cloudext.interfaces.searchengine.model.idx.record.IdxRecord;
+import com.antgroup.openspg.cloudext.interfaces.searchengine.model.request.SearchRequest;
+import com.antgroup.openspg.cloudext.interfaces.searchengine.model.request.query.FullTextSearchQuery;
 import com.dtflys.forest.http.ForestResponse;
 import java.io.InputStream;
+import java.lang.reflect.Field;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Date;
+import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 class QdrantSearchClientTest {
@@ -42,10 +57,145 @@ class QdrantSearchClientTest {
     assertFalse(QdrantSearchClient.isCreateCollectionSuccess(error));
   }
 
+  @Test
+  void shouldPutFullTextLabelConstraintsInShouldConditions() {
+    QdrantFilter filter =
+        QdrantSearchClient.fullTextFilter(
+            new FullTextSearchQuery("alice", Arrays.asList("Person", "Company"), "description"));
+
+    assertEquals(1, filter.getMust().size());
+    assertEquals("description", filter.getMust().get(0).getKey());
+    assertEquals("alice", filter.getMust().get(0).getMatch().getText());
+    assertEquals(2, filter.getShould().size());
+    assertEquals(QdrantConstants.LABEL, filter.getShould().get(0).getKey());
+    assertEquals("Person", filter.getShould().get(0).getMatch().getValue());
+    assertEquals(QdrantConstants.LABEL, filter.getShould().get(1).getKey());
+    assertEquals("Company", filter.getShould().get(1).getMatch().getValue());
+    assertTrue(filter.getMust_not().isEmpty());
+  }
+
+  @Test
+  void shouldSearchAllCollectionsForBlankIndexName() throws Exception {
+    QdrantSearchClient client =
+        new QdrantSearchClient(
+            "qdrant://localhost:6333?collectionPrefix=openspg&namespace=SmartIMS");
+    FakeCollectionClient collectionClient = new FakeCollectionClient();
+    FakePointClient pointClient = new FakePointClient();
+    setField(client, "collectionClient", collectionClient);
+    setField(client, "pointClient", pointClient);
+
+    SearchRequest request = new SearchRequest(null, new FullTextSearchQuery("alice"), 0, 2);
+
+    List<IdxRecord> records = client.search(request);
+
+    assertEquals(
+        Arrays.asList("openspg_smartims_person", "openspg_smartims_company"),
+        pointClient.scrolledCollections);
+    assertEquals(2, records.size());
+    assertEquals("person-1", records.get(0).getDocId());
+    assertEquals("company-1", records.get(1).getDocId());
+  }
+
+  private static void setField(Object target, String name, Object value) throws Exception {
+    Field field = QdrantSearchClient.class.getDeclaredField(name);
+    field.setAccessible(true);
+    field.set(target, value);
+  }
+
+  private static class FakeCollectionClient implements QdrantCollectionClient {
+
+    @Override
+    public ForestResponse<String> listCollections() {
+      return FakeForestResponse.success(
+          "{"
+              + "\"result\":{"
+              + "\"collections\":["
+              + "{\"name\":\"openspg_smartims_person\"},"
+              + "{\"name\":\"openspg_smartims_company\"},"
+              + "{\"name\":\"openspg_other_person\"},"
+              + "{\"name\":\"other_smartims_person\"}"
+              + "]"
+              + "}"
+              + "}");
+    }
+
+    @Override
+    public ForestResponse<String> getCollection(String collectionName) {
+      return null;
+    }
+
+    @Override
+    public ForestResponse<String> createCollection(
+        String collectionName, QdrantCreateCollectionRequest request) {
+      return null;
+    }
+
+    @Override
+    public ForestResponse<String> deleteCollection(String collectionName) {
+      return null;
+    }
+  }
+
+  private static class FakePointClient implements QdrantPointClient {
+
+    private final List<String> scrolledCollections = new ArrayList<>();
+
+    @Override
+    public ForestResponse<String> upsert(String collectionName, QdrantUpsertRequest request) {
+      return null;
+    }
+
+    @Override
+    public ForestResponse<String> delete(String collectionName, List<String> pointIds) {
+      return null;
+    }
+
+    @Override
+    public ForestResponse<String> get(
+        String collectionName, List<String> pointIds, boolean withPayload) {
+      return null;
+    }
+
+    @Override
+    public ForestResponse<String> search(String collectionName, QdrantSearchRequest request) {
+      return null;
+    }
+
+    @Override
+    public ForestResponse<String> scroll(String collectionName, Map<String, Object> request) {
+      scrolledCollections.add(collectionName);
+      if ("openspg_smartims_person".equals(collectionName)) {
+        return FakeForestResponse.success(
+            "{\"result\":{\"points\":[{\"payload\":{\"idxName\":\"PersonIdx\",\"label\":\"Person\",\"id\":\"person-1\"}}]}}");
+      }
+      return FakeForestResponse.success(
+          "{\"result\":{\"points\":[{\"payload\":{\"idxName\":\"CompanyIdx\",\"label\":\"Company\",\"id\":\"company-1\"}}]}}");
+    }
+  }
+
   private static class FakeForestResponse extends ForestResponse<String> {
 
+    private final boolean success;
+
     FakeForestResponse() {
+      this(false);
+    }
+
+    FakeForestResponse(boolean success) {
       super(null, new Date(), new Date());
+      this.success = success;
+    }
+
+    static FakeForestResponse success(String content) {
+      FakeForestResponse response = new FakeForestResponse(true);
+      response.setStatusCode(200);
+      response.setContent(content);
+      return response;
+    }
+
+    @Override
+    public boolean isSuccess() {
+      return success;
     }
 
     @Override

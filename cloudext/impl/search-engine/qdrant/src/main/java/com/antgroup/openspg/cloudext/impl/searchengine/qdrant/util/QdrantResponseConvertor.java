@@ -59,4 +59,22 @@ public final class QdrantResponseConvertor {
     }
     return records;
   }
+
+  public static List<String> toCollectionNames(String content) {
+    JSONObject root = JSONObject.parseObject(content);
+    JSONObject result = root.getJSONObject("result");
+    JSONArray collections = result == null ? null : result.getJSONArray("collections");
+    List<String> collectionNames = new ArrayList<>();
+    if (collections == null) {
+      return collectionNames;
+    }
+    for (int i = 0; i < collections.size(); i++) {
+      JSONObject collection = collections.getJSONObject(i);
+      String name = collection.getString("name");
+      if (name != null) {
+        collectionNames.add(name);
+      }
+    }
+    return collectionNames;
+  }
 }

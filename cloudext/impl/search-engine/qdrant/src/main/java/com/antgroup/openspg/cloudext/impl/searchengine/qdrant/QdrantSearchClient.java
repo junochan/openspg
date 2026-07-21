@@ -48,6 +48,7 @@ import com.dtflys.forest.config.ForestConfiguration;
 import com.dtflys.forest.http.ForestResponse;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -134,42 +135,45 @@ public class QdrantSearchClient extends BaseIdxSearchEngineClient {
     Map<String, Object> vector = new HashMap<>();
     vector.put("name", QdrantVectorUtils.toVectorName(query.getPropertyKey()));
     vector.put("vector", query.getQueryVector());
+    int limit = limit(request);
     QdrantSearchRequest qdrantRequest =
-        new QdrantSearchRequest(
-            vector,
-            labelFilter(query.getLabel()),
-            request.getSize() == null ? 10 : request.getSize(),
-            true);
-    ForestResponse<String> response =
-        pointClient.search(collectionName(request.getIndexName()), qdrantRequest);
-    ensureSuccess(response, "search qdrant points");
-    return QdrantResponseConvertor.toIdxRecords(response.getContent());
+        new QdrantSearchRequest(vector, labelFilter(query.getLabel()), limit, true);
+    List<IdxRecord> records = new ArrayList<>();
+    for (String collectionName : collectionNames(request)) {
+      ForestResponse<String> response = pointClient.search(collectionName, qdrantRequest);
+      ensureSuccess(response, "search qdrant points");
+      records.addAll(QdrantResponseConvertor.toIdxRecords(response.getContent()));
+    }
+    records.sort(Comparator.comparingDouble(IdxRecord::getScore).reversed());
+    return cap(records, limit);
   }
 
   private List<IdxRecord> scrollSearch(SearchRequest request, QdrantFilter filter) {
+    int limit = limit(request);
     Map<String, Object> body = new HashMap<>();
     body.put("filter", filter);
-    body.put("limit", request.getSize() == null ? 10 : request.getSize());
+    body.put("limit", limit);
     body.put("with_payload", true);
-    ForestResponse<String> response =
-        pointClient.scroll(collectionName(request.getIndexName()), body);
-    ensureSuccess(response, "scroll qdrant points");
-    return QdrantResponseConvertor.toIdxRecords(response.getContent());
+    List<IdxRecord> records = new ArrayList<>();
+    for (String collectionName : collectionNames(request)) {
+      ForestResponse<String> response = pointClient.scroll(collectionName, body);
+      ensureSuccess(response, "scroll qdrant points");
+      records.addAll(QdrantResponseConvertor.toIdxRecords(response.getContent()));
+    }
+    return cap(records, limit);
   }
 
-  private QdrantFilter fullTextFilter(FullTextSearchQuery query) {
-    List<QdrantFieldCondition> conditions = new ArrayList<>();
+  static QdrantFilter fullTextFilter(FullTextSearchQuery query) {
+    List<QdrantFieldCondition> must = new ArrayList<>();
+    List<QdrantFieldCondition> should = new ArrayList<>();
     String propertyKey = query.getPropertyKey() == null ? "name" : query.getPropertyKey();
-    conditions.add(new QdrantFieldCondition(propertyKey, QdrantMatch.text(query.getQueryString())));
+    must.add(new QdrantFieldCondition(propertyKey, QdrantMatch.text(query.getQueryString())));
     if (query.getLabelConstraints() != null) {
       for (String label : query.getLabelConstraints()) {
-        conditions.add(new QdrantFieldCondition(QdrantConstants.LABEL, QdrantMatch.value(label)));
+        should.add(new QdrantFieldCondition(QdrantConstants.LABEL, QdrantMatch.value(label)));
       }
     }
-    return new QdrantFilter(
-        conditions,
-        Collections.<QdrantFieldCondition>emptyList(),
-        Collections.<QdrantFieldCondition>emptyList());
+    return new QdrantFilter(must, should, Collections.<QdrantFieldCondition>emptyList());
   }
 
   private QdrantFilter labelFilter(String label) {
@@ -191,13 +195,40 @@ public class QdrantSearchClient extends BaseIdxSearchEngineClient {
     if (!body.containsKey("with_payload")) {
       body.put("with_payload", true);
     }
+    int limit = limit(request);
     if (!body.containsKey("limit")) {
-      body.put("limit", request.getSize() == null ? 10 : request.getSize());
+      body.put("limit", limit);
     }
-    ForestResponse<String> response =
-        pointClient.scroll(collectionName(request.getIndexName()), body);
-    ensureSuccess(response, "custom qdrant search");
-    return QdrantResponseConvertor.toIdxRecords(response.getContent());
+    List<IdxRecord> records = new ArrayList<>();
+    for (String collectionName : collectionNames(request)) {
+      ForestResponse<String> response = pointClient.scroll(collectionName, body);
+      ensureSuccess(response, "custom qdrant search");
+      records.addAll(QdrantResponseConvertor.toIdxRecords(response.getContent()));
+    }
+    return cap(records, limit);
+  }
+
+  private List<String> collectionNames(SearchRequest request) {
+    if (StringUtils.isNotBlank(request.getIndexName())) {
+      return Collections.singletonList(collectionName(request.getIndexName()));
+    }
+    ForestResponse<String> response = collectionClient.listCollections();
+    ensureSuccess(response, "list qdrant collections");
+    return QdrantCollectionNameUtils.filterCollectionNames(
+        config.getCollectionPrefix(),
+        config.getNamespace(),
+        QdrantResponseConvertor.toCollectionNames(response.getContent()));
+  }
+
+  private int limit(SearchRequest request) {
+    return request.getSize() == null ? 10 : request.getSize();
+  }
+
+  private List<IdxRecord> cap(List<IdxRecord> records, int limit) {
+    if (records.size() <= limit) {
+      return records;
+    }
+    return new ArrayList<>(records.subList(0, limit));
   }
 
   private int upsertRecords(String idxName, List<IdxRecord> records) {
