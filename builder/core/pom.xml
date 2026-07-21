@@ -61,6 +61,10 @@
     </dependency>
     <dependency>
       <groupId>com.antgroup.openspg.cloudext</groupId>
+      <artifactId>cloudext-impl-search-engine-qdrant</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>com.antgroup.openspg.cloudext</groupId>
       <artifactId>cloudext-interface-cache</artifactId>
     </dependency>
     <dependency>
