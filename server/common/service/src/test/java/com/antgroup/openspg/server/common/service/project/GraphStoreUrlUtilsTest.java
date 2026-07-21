@@ -91,4 +91,18 @@ public class GraphStoreUrlUtilsTest {
     Assertions.assertEquals("smartims", uri.getQueryParams().getFirst("graphName"));
     Assertions.assertEquals("30", uri.getQueryParams().getFirst("timeout"));
   }
+
+  @Test
+  public void buildProjectSearchEngineUrlPreservesQdrantParams() {
+    String url =
+        GraphStoreUrlUtils.buildProjectSearchEngineUrl(
+            "qdrant://qdrant-host:6333?scheme=http&collectionPrefix=openspg", "SmartIMS");
+
+    UriComponents uri = UriComponentsBuilder.fromUriString(url).build();
+    Assertions.assertEquals("qdrant", uri.getScheme());
+    Assertions.assertEquals("qdrant-host", uri.getHost());
+    Assertions.assertEquals(6333, uri.getPort());
+    Assertions.assertEquals("SmartIMS", uri.getQueryParams().getFirst("namespace"));
+    Assertions.assertEquals("openspg", uri.getQueryParams().getFirst("collectionPrefix"));
+  }
 }

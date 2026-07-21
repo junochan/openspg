@@ -396,11 +396,6 @@ public class ProjectManagerImpl implements ProjectManager {
     if (project == null) {
       return defaultValue.getSearchEngineUrl();
     }
-    String graphStoreUrl = getGraphStoreUrl(projectId);
-    UriComponents graphStoreUri = UriComponentsBuilder.fromUriString(graphStoreUrl).build();
-    if (NEO4J_GRAPH_STORE.equalsIgnoreCase(graphStoreUri.getScheme())) {
-      return graphStoreUrl;
-    }
     return GraphStoreUrlUtils.buildProjectSearchEngineUrl(
         defaultValue.getSearchEngineUrl(), project.getNamespace());
   }
