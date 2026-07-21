@@ -18,8 +18,8 @@ import com.antgroup.openspg.cloudext.impl.searchengine.qdrant.model.QdrantFieldC
 import com.antgroup.openspg.cloudext.impl.searchengine.qdrant.model.QdrantFilter;
 import com.antgroup.openspg.cloudext.impl.searchengine.qdrant.model.QdrantMatch;
 import com.antgroup.openspg.cloudext.interfaces.searchengine.model.request.query.BaseQuery;
-import com.antgroup.openspg.cloudext.interfaces.searchengine.model.request.query.MatchQuery;
 import com.antgroup.openspg.cloudext.interfaces.searchengine.model.request.query.OperatorType;
+import com.antgroup.openspg.cloudext.interfaces.searchengine.model.request.query.Query;
 import com.antgroup.openspg.cloudext.interfaces.searchengine.model.request.query.QueryGroup;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -33,9 +33,9 @@ public final class QdrantQueryConvertor {
     if (query == null) {
       return emptyFilter();
     }
-    if (query instanceof MatchQuery) {
+    if (query instanceof Query) {
       return new QdrantFilter(
-          Collections.singletonList(toCondition((MatchQuery) query)),
+          Collections.singletonList(toCondition((Query) query)),
           Collections.<QdrantFieldCondition>emptyList(),
           Collections.<QdrantFieldCondition>emptyList());
     }
@@ -76,16 +76,16 @@ public final class QdrantQueryConvertor {
 
     List<QdrantFieldCondition> conditions = new ArrayList<>(queryGroup.getQueries().size());
     for (BaseQuery query : queryGroup.getQueries()) {
-      if (!(query instanceof MatchQuery)) {
+      if (!(query instanceof Query)) {
         String type = query == null ? "null" : query.getClass().getName();
         throw new IllegalArgumentException("Unsupported nested query type: " + type);
       }
-      conditions.add(toCondition((MatchQuery) query));
+      conditions.add(toCondition((Query) query));
     }
     return conditions;
   }
 
-  private static QdrantFieldCondition toCondition(MatchQuery query) {
+  private static QdrantFieldCondition toCondition(Query query) {
     return new QdrantFieldCondition(query.getName(), QdrantMatch.value(query.getValue()));
   }
 

@@ -24,6 +24,7 @@ import com.antgroup.openspg.cloudext.interfaces.searchengine.model.request.query
 import com.antgroup.openspg.cloudext.interfaces.searchengine.model.request.query.MatchQuery;
 import com.antgroup.openspg.cloudext.interfaces.searchengine.model.request.query.OperatorType;
 import com.antgroup.openspg.cloudext.interfaces.searchengine.model.request.query.QueryGroup;
+import com.antgroup.openspg.cloudext.interfaces.searchengine.model.request.query.TermQuery;
 import java.util.Arrays;
 import org.junit.jupiter.api.Test;
 
@@ -37,6 +38,18 @@ class QdrantQueryConvertorTest {
     QdrantFieldCondition condition = filter.getMust().get(0);
     assertEquals("name", condition.getKey());
     assertEquals("Alice", condition.getMatch().getValue());
+    assertTrue(filter.getShould().isEmpty());
+    assertTrue(filter.getMust_not().isEmpty());
+  }
+
+  @Test
+  void shouldConvertTermQueryToMustCondition() {
+    QdrantFilter filter = QdrantQueryConvertor.toFilter(new TermQuery("status", "active"));
+
+    assertEquals(1, filter.getMust().size());
+    QdrantFieldCondition condition = filter.getMust().get(0);
+    assertEquals("status", condition.getKey());
+    assertEquals("active", condition.getMatch().getValue());
     assertTrue(filter.getShould().isEmpty());
     assertTrue(filter.getMust_not().isEmpty());
   }
@@ -77,6 +90,24 @@ class QdrantQueryConvertorTest {
     QdrantFilter filter = QdrantQueryConvertor.toFilter(group);
 
     assertEquals(2, filter.getMust().size());
+    assertTrue(filter.getShould().isEmpty());
+    assertTrue(filter.getMust_not().isEmpty());
+  }
+
+  @Test
+  void shouldConvertQueryGroupContainingTermQueryAndMatchQuery() {
+    QueryGroup group =
+        new QueryGroup(
+            Arrays.asList(new TermQuery("status", "active"), new MatchQuery("city", "Hangzhou")),
+            OperatorType.AND);
+
+    QdrantFilter filter = QdrantQueryConvertor.toFilter(group);
+
+    assertEquals(2, filter.getMust().size());
+    assertEquals("status", filter.getMust().get(0).getKey());
+    assertEquals("active", filter.getMust().get(0).getMatch().getValue());
+    assertEquals("city", filter.getMust().get(1).getKey());
+    assertEquals("Hangzhou", filter.getMust().get(1).getMatch().getValue());
     assertTrue(filter.getShould().isEmpty());
     assertTrue(filter.getMust_not().isEmpty());
   }
