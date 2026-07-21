@@ -33,7 +33,7 @@ import com.antgroup.openspg.cloudext.interfaces.searchengine.impl.DefaultIdxName
 import com.antgroup.openspg.cloudext.interfaces.searchengine.model.idx.record.IdxRecord;
 import com.antgroup.openspg.cloudext.interfaces.searchengine.model.idx.schema.IdxSchema;
 import com.antgroup.openspg.cloudext.interfaces.searchengine.model.request.SearchRequest;
-import com.dtflys.forest.Forest;
+import com.dtflys.forest.config.ForestConfiguration;
 import com.dtflys.forest.http.ForestResponse;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -52,9 +52,9 @@ public class QdrantSearchClient extends BaseIdxSearchEngineClient {
 
   public QdrantSearchClient(String connUrl) {
     this.config = QdrantConfig.parse(connUrl);
-    QdrantForestConfig.apply(config);
-    this.collectionClient = Forest.client(QdrantCollectionClient.class);
-    this.pointClient = Forest.client(QdrantPointClient.class);
+    ForestConfiguration configuration = QdrantForestConfig.apply(config);
+    this.collectionClient = configuration.client(QdrantCollectionClient.class);
+    this.pointClient = configuration.client(QdrantPointClient.class);
   }
 
   @Override
@@ -183,7 +183,9 @@ public class QdrantSearchClient extends BaseIdxSearchEngineClient {
     ForestResponse<String> created =
         collectionClient.createCollection(
             collectionName, new QdrantCreateCollectionRequest(vectors));
-    ensureSuccess(created, "create qdrant collection");
+    if (!isCreateCollectionSuccess(created)) {
+      ensureSuccess(created, "create qdrant collection");
+    }
   }
 
   private Integer firstVectorDimension(List<IdxRecord> records) {
@@ -194,5 +196,17 @@ public class QdrantSearchClient extends BaseIdxSearchEngineClient {
       }
     }
     return null;
+  }
+
+  static boolean isCreateCollectionSuccess(ForestResponse<String> response) {
+    if (response == null) {
+      return false;
+    }
+    if (response.isSuccess()) {
+      return true;
+    }
+    String content = response.getContent();
+    return response.getStatusCode() == 409
+        || (content != null && content.toLowerCase().contains("already exists"));
   }
 }

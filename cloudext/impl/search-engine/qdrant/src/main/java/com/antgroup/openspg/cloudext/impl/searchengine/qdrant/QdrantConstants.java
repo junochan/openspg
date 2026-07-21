@@ -31,6 +31,7 @@ public final class QdrantConstants {
   public static final String FOREST_SCHEME_VAR = "{" + FOREST_SCHEME + "}";
   public static final String FOREST_HOST_VAR = "{" + FOREST_HOST + "}";
   public static final String FOREST_PORT_VAR = "{" + FOREST_PORT + "}";
+  public static final String FOREST_API_KEY_VAR = "{" + FOREST_API_KEY + "}";
 
   public static final String DEFAULT_HTTP_SCHEME = "http";
   public static final String DEFAULT_DISTANCE = "Cosine";

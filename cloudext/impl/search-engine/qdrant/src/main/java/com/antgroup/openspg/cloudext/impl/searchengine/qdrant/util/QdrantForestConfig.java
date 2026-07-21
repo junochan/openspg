@@ -15,16 +15,17 @@
 package com.antgroup.openspg.cloudext.impl.searchengine.qdrant.util;
 
 import com.antgroup.openspg.cloudext.impl.searchengine.qdrant.QdrantConstants;
-import com.dtflys.forest.Forest;
 import com.dtflys.forest.config.ForestConfiguration;
+import java.nio.charset.StandardCharsets;
+import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 
 public final class QdrantForestConfig {
 
   private QdrantForestConfig() {}
 
-  public static void apply(QdrantConfig config) {
-    ForestConfiguration configuration = Forest.config();
+  public static ForestConfiguration apply(QdrantConfig config) {
+    ForestConfiguration configuration = ForestConfiguration.configuration(configurationId(config));
     configuration.setVariableValue(QdrantConstants.FOREST_SCHEME, config.getHttpScheme());
     configuration.setVariableValue(QdrantConstants.FOREST_HOST, config.getHost());
     configuration.setVariableValue(QdrantConstants.FOREST_PORT, config.getPort());
@@ -32,5 +33,11 @@ public final class QdrantForestConfig {
     configuration.setReadTimeout(30, TimeUnit.SECONDS);
     configuration.setLogEnabled(false);
     configuration.setBackendName("httpclient");
+    return configuration;
+  }
+
+  private static String configurationId(QdrantConfig config) {
+    return "qdrant-"
+        + UUID.nameUUIDFromBytes(config.getConnUrl().getBytes(StandardCharsets.UTF_8)).toString();
   }
 }

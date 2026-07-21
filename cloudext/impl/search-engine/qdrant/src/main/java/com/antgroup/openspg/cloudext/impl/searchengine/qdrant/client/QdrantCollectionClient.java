@@ -14,6 +14,7 @@
 
 package com.antgroup.openspg.cloudext.impl.searchengine.qdrant.client;
 
+import static com.antgroup.openspg.cloudext.impl.searchengine.qdrant.QdrantConstants.FOREST_API_KEY_VAR;
 import static com.antgroup.openspg.cloudext.impl.searchengine.qdrant.QdrantConstants.FOREST_HOST_VAR;
 import static com.antgroup.openspg.cloudext.impl.searchengine.qdrant.QdrantConstants.FOREST_PORT_VAR;
 import static com.antgroup.openspg.cloudext.impl.searchengine.qdrant.QdrantConstants.FOREST_SCHEME_VAR;
@@ -22,12 +23,14 @@ import com.antgroup.openspg.cloudext.impl.searchengine.qdrant.model.QdrantCreate
 import com.dtflys.forest.annotation.Address;
 import com.dtflys.forest.annotation.Delete;
 import com.dtflys.forest.annotation.Get;
+import com.dtflys.forest.annotation.Headers;
 import com.dtflys.forest.annotation.JSONBody;
 import com.dtflys.forest.annotation.Put;
 import com.dtflys.forest.annotation.Var;
 import com.dtflys.forest.http.ForestResponse;
 
 @Address(scheme = FOREST_SCHEME_VAR, host = FOREST_HOST_VAR, port = FOREST_PORT_VAR)
+@Headers("api-key: " + FOREST_API_KEY_VAR)
 public interface QdrantCollectionClient {
 
   @Get("/collections")
