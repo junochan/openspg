@@ -136,8 +136,10 @@ public class QdrantSearchClient extends BaseIdxSearchEngineClient {
     vector.put("name", QdrantVectorUtils.toVectorName(query.getPropertyKey()));
     vector.put("vector", query.getQueryVector());
     int limit = limit(request);
+    int offset = offset(request);
+    int fetchLimit = fetchLimit(offset, limit);
     QdrantSearchRequest qdrantRequest =
-        new QdrantSearchRequest(vector, labelFilter(query.getLabel()), limit, true);
+        new QdrantSearchRequest(vector, labelFilter(query.getLabel()), fetchLimit, true);
     List<IdxRecord> records = new ArrayList<>();
     for (String collectionName : collectionNames(request)) {
       ForestResponse<String> response = pointClient.search(collectionName, qdrantRequest);
@@ -145,14 +147,15 @@ public class QdrantSearchClient extends BaseIdxSearchEngineClient {
       records.addAll(QdrantResponseConvertor.toIdxRecords(response.getContent()));
     }
     records.sort(Comparator.comparingDouble(IdxRecord::getScore).reversed());
-    return cap(records, limit);
+    return page(records, offset, limit);
   }
 
   private List<IdxRecord> scrollSearch(SearchRequest request, QdrantFilter filter) {
     int limit = limit(request);
+    int offset = offset(request);
     Map<String, Object> body = new HashMap<>();
     body.put("filter", filter);
-    body.put("limit", limit);
+    body.put("limit", fetchLimit(offset, limit));
     body.put("with_payload", true);
     List<IdxRecord> records = new ArrayList<>();
     for (String collectionName : collectionNames(request)) {
@@ -160,7 +163,7 @@ public class QdrantSearchClient extends BaseIdxSearchEngineClient {
       ensureSuccess(response, "scroll qdrant points");
       records.addAll(QdrantResponseConvertor.toIdxRecords(response.getContent()));
     }
-    return cap(records, limit);
+    return page(records, offset, limit);
   }
 
   static QdrantFilter fullTextFilter(FullTextSearchQuery query) {
@@ -195,17 +198,14 @@ public class QdrantSearchClient extends BaseIdxSearchEngineClient {
     if (!body.containsKey("with_payload")) {
       body.put("with_payload", true);
     }
-    int limit = limit(request);
-    if (!body.containsKey("limit")) {
-      body.put("limit", limit);
-    }
+    PageParams pageParams = customPageParams(body, request);
     List<IdxRecord> records = new ArrayList<>();
     for (String collectionName : collectionNames(request)) {
       ForestResponse<String> response = pointClient.scroll(collectionName, body);
       ensureSuccess(response, "custom qdrant search");
       records.addAll(QdrantResponseConvertor.toIdxRecords(response.getContent()));
     }
-    return cap(records, limit);
+    return page(records, pageParams.getOffset(), pageParams.getLimit());
   }
 
   private List<String> collectionNames(SearchRequest request) {
@@ -220,15 +220,88 @@ public class QdrantSearchClient extends BaseIdxSearchEngineClient {
         QdrantResponseConvertor.toCollectionNames(response.getContent()));
   }
 
-  private int limit(SearchRequest request) {
-    return request.getSize() == null ? 10 : request.getSize();
+  static int limit(SearchRequest request) {
+    Integer size = request.getSize();
+    return size == null || size <= 0 ? 10 : size;
   }
 
-  private List<IdxRecord> cap(List<IdxRecord> records, int limit) {
-    if (records.size() <= limit) {
-      return records;
+  static int offset(SearchRequest request) {
+    Integer from = request.getFrom();
+    return from == null || from <= 0 ? 0 : from;
+  }
+
+  static int fetchLimit(int offset, int limit) {
+    if (offset <= 0) {
+      return limit <= 0 ? 10 : limit;
     }
-    return new ArrayList<>(records.subList(0, limit));
+    return limit <= 0 ? offset + 10 : offset + limit;
+  }
+
+  static <T> List<T> page(List<T> records, int offset, int limit) {
+    int normalizedOffset = Math.max(0, offset);
+    if (normalizedOffset >= records.size()) {
+      return Collections.emptyList();
+    }
+    int toIndex = records.size();
+    if (limit > 0) {
+      toIndex = Math.min(records.size(), normalizedOffset + limit);
+    }
+    return new ArrayList<>(records.subList(normalizedOffset, toIndex));
+  }
+
+  static PageParams customPageParams(JSONObject body, SearchRequest request) {
+    int requestLimit = limit(request);
+    int requestOffset = offset(request);
+
+    Integer customLimit = positiveInteger(body.get("limit"));
+    int pageLimit = customLimit == null ? requestLimit : customLimit;
+    if (customLimit == null) {
+      body.put("limit", requestLimit);
+    }
+
+    Integer customOffset = positiveInteger(body.get("offset"));
+    int pageOffset;
+    if (customOffset != null) {
+      pageOffset = customOffset;
+    } else if (body.containsKey("offset")) {
+      pageOffset = 0;
+      body.put("offset", 0);
+    } else {
+      pageOffset = requestOffset;
+      if (requestOffset > 0) {
+        body.put("offset", requestOffset);
+      }
+    }
+    return new PageParams(pageOffset, pageLimit);
+  }
+
+  private static Integer positiveInteger(Object value) {
+    if (!(value instanceof Number)) {
+      return null;
+    }
+    int number = ((Number) value).intValue();
+    if (number <= 0) {
+      return null;
+    }
+    return number;
+  }
+
+  static class PageParams {
+    private final int offset;
+    private final int limit;
+
+    PageParams(int offset, int limit) {
+      this.offset = offset;
+      this.limit = limit;
+    }
+
+    int getOffset() {
+      return offset;
+    }
+
+    int getLimit() {
+      return limit;
+    }
   }
 
   private int upsertRecords(String idxName, List<IdxRecord> records) {

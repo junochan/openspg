@@ -18,6 +18,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.alibaba.fastjson.JSONObject;
 import com.antgroup.openspg.cloudext.impl.searchengine.qdrant.client.QdrantCollectionClient;
 import com.antgroup.openspg.cloudext.impl.searchengine.qdrant.client.QdrantPointClient;
 import com.antgroup.openspg.cloudext.impl.searchengine.qdrant.model.QdrantCreateCollectionRequest;
@@ -72,6 +73,59 @@ class QdrantSearchClientTest {
     assertEquals(QdrantConstants.LABEL, filter.getShould().get(1).getKey());
     assertEquals("Company", filter.getShould().get(1).getMatch().getValue());
     assertTrue(filter.getMust_not().isEmpty());
+  }
+
+  @Test
+  void shouldDefaultNonPositiveLimitToTen() {
+    assertEquals(10, QdrantSearchClient.limit(new SearchRequest(null, null, 0, null)));
+    assertEquals(10, QdrantSearchClient.limit(new SearchRequest(null, null, 0, 0)));
+    assertEquals(10, QdrantSearchClient.limit(new SearchRequest(null, null, 0, -1)));
+    assertEquals(3, QdrantSearchClient.limit(new SearchRequest(null, null, 0, 3)));
+  }
+
+  @Test
+  void shouldPageWithOffsetAndLimitAndIgnoreNegativeInputs() {
+    List<String> values = Arrays.asList("a", "b", "c", "d");
+
+    assertEquals(Arrays.asList("b", "c"), QdrantSearchClient.page(values, 1, 2));
+    assertEquals(Arrays.asList("a", "b"), QdrantSearchClient.page(values, -1, 2));
+    assertEquals(Arrays.asList("a", "b", "c", "d"), QdrantSearchClient.page(values, 0, -1));
+    assertTrue(QdrantSearchClient.page(values, 10, 2).isEmpty());
+  }
+
+  @Test
+  void shouldResolveCustomPageParamsFromBodyBeforeRequestDefaults() {
+    SearchRequest request = new SearchRequest(null, null, 5, 3);
+    JSONObject body = JSONObject.parseObject("{\"limit\":2,\"offset\":1}");
+
+    QdrantSearchClient.PageParams params = QdrantSearchClient.customPageParams(body, request);
+
+    assertEquals(2, params.getLimit());
+    assertEquals(1, params.getOffset());
+    assertEquals(2, body.getInteger("limit"));
+    assertEquals(1, body.getInteger("offset"));
+  }
+
+  @Test
+  void shouldResolveCustomPageParamsFromRequestDefaultsWhenBodyValuesAreMissingOrNonPositive() {
+    SearchRequest request = new SearchRequest(null, null, 4, -1);
+    JSONObject body = JSONObject.parseObject("{\"limit\":0,\"offset\":-2}");
+
+    QdrantSearchClient.PageParams params = QdrantSearchClient.customPageParams(body, request);
+
+    assertEquals(10, params.getLimit());
+    assertEquals(0, params.getOffset());
+    assertEquals(10, body.getInteger("limit"));
+    assertEquals(0, body.getInteger("offset"));
+
+    JSONObject missing = new JSONObject();
+    QdrantSearchClient.PageParams missingParams =
+        QdrantSearchClient.customPageParams(missing, new SearchRequest(null, null, 4, 3));
+
+    assertEquals(3, missingParams.getLimit());
+    assertEquals(4, missingParams.getOffset());
+    assertEquals(3, missing.getInteger("limit"));
+    assertEquals(4, missing.getInteger("offset"));
   }
 
   @Test
