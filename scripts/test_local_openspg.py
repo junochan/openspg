@@ -142,6 +142,31 @@ fi
             self.assertIn("running", result.stdout.lower())
             self.assertEqual(f"{os.getpid()}\n", (runtime_dir / "openspg.pid").read_text())
 
+    def test_status_reports_running_when_process_is_hidden_but_http_responds(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            fake_bin = root / "bin"
+            fake_bin.mkdir()
+            fake_pgrep = fake_bin / "pgrep"
+            fake_pgrep.write_text("#!/usr/bin/env bash\nexit 1\n", encoding="utf-8")
+            fake_pgrep.chmod(0o755)
+            fake_curl = fake_bin / "curl"
+            fake_curl.write_text("#!/usr/bin/env bash\nexit 0\n", encoding="utf-8")
+            fake_curl.chmod(0o755)
+            runtime_dir = root / "runtime"
+            runtime_dir.mkdir()
+            (runtime_dir / "openspg.pid").write_text("123456\n", encoding="utf-8")
+
+            result = self.run_script_with_runtime(
+                "status",
+                runtime_dir,
+                {"PATH": f"{fake_bin}:{os.environ['PATH']}"},
+            )
+
+            self.assertEqual(0, result.returncode, result.stdout)
+            self.assertIn("running", result.stdout.lower())
+            self.assertEqual("123456\n", (runtime_dir / "openspg.pid").read_text())
+
     def test_start_isolates_scheduler_from_shared_database(self):
         script = SCRIPT.read_text(encoding="utf-8")
 
@@ -176,6 +201,34 @@ fi
         self.assertIn('"--python.worker.basePort=$PYTHON_WORKER_BASE_PORT"', script)
         self.assertIn(
             '"--python.worker.invokeTimeoutSeconds=$PYTHON_WORKER_INVOKE_TIMEOUT_SECONDS"',
+            script,
+        )
+
+    def test_start_can_tune_builder_queue_and_auto_schema(self):
+        script = SCRIPT.read_text(encoding="utf-8")
+
+        self.assertIn(
+            "BUILDER_AUTO_SCHEMA_ENABLED=${OPENSPG_BUILDER_AUTO_SCHEMA_ENABLED:-false}",
+            script,
+        )
+        self.assertIn(
+            "SCHEDULER_MEMORY_TASK_CORE_POOL_SIZE=${OPENSPG_SCHEDULER_MEMORY_TASK_CORE_POOL_SIZE:-4}",
+            script,
+        )
+        self.assertIn(
+            "SCHEDULER_STARTUP_RECOVER_UNLOCK_RUNNING_TASKS_ENABLED=${OPENSPG_SCHEDULER_STARTUP_RECOVER_UNLOCK_RUNNING_TASKS_ENABLED:-true}",
+            script,
+        )
+        self.assertIn(
+            '"--builder.kag.autoSchema.enabled=$BUILDER_AUTO_SCHEMA_ENABLED"',
+            script,
+        )
+        self.assertIn(
+            '"--scheduler.memory.task.corePoolSize=$SCHEDULER_MEMORY_TASK_CORE_POOL_SIZE"',
+            script,
+        )
+        self.assertIn(
+            '"--scheduler.startup.recover.unlockRunningTasks.enabled=$SCHEDULER_STARTUP_RECOVER_UNLOCK_RUNNING_TASKS_ENABLED"',
             script,
         )
 

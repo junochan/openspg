@@ -43,6 +43,12 @@ PYTHON_WORKER_SIZE=${OPENSPG_PYTHON_WORKER_SIZE:-4}
 PYTHON_WORKER_INVOKE_TIMEOUT_SECONDS=${OPENSPG_PYTHON_WORKER_INVOKE_TIMEOUT_SECONDS:-540}
 PYTHON_WORKER_START_TIMEOUT_SECONDS=${OPENSPG_PYTHON_WORKER_START_TIMEOUT_SECONDS:-30}
 PYTHON_WORKER_FALLBACK_TO_PEMJA=${OPENSPG_PYTHON_WORKER_FALLBACK_TO_PEMJA:-true}
+BUILDER_AUTO_SCHEMA_ENABLED=${OPENSPG_BUILDER_AUTO_SCHEMA_ENABLED:-false}
+SCHEDULER_MEMORY_TASK_CORE_POOL_SIZE=${OPENSPG_SCHEDULER_MEMORY_TASK_CORE_POOL_SIZE:-4}
+SCHEDULER_MEMORY_TASK_MAX_POOL_SIZE=${OPENSPG_SCHEDULER_MEMORY_TASK_MAX_POOL_SIZE:-4}
+SCHEDULER_MEMORY_TASK_QUEUE_CAPACITY=${OPENSPG_SCHEDULER_MEMORY_TASK_QUEUE_CAPACITY:-1000}
+SCHEDULER_STARTUP_RECOVER_ENABLED=${OPENSPG_SCHEDULER_STARTUP_RECOVER_ENABLED:-true}
+SCHEDULER_STARTUP_RECOVER_UNLOCK_RUNNING_TASKS_ENABLED=${OPENSPG_SCHEDULER_STARTUP_RECOVER_UNLOCK_RUNNING_TASKS_ENABLED:-true}
 NO_AUTH_CHECK_WHITELIST=${OPENSPG_NO_AUTH_CHECK_WHITELIST:-'/*;/img/**;/v1/accounts/login;/public/**;/v1/datas/**;/v1/chat/completions/{:\\w+};/v1/app/access_token/{:\\w+};/v1/configs/FEEDBACK_REASON/version/**;/v1/feedback;/api/kb/**'}
 WINDOWS_FIREWALL_RULE_NAME=${OPENSPG_WINDOWS_FIREWALL_RULE_NAME:-OpenSPG Local Server $WINDOWS_PROXY_PORT}
 
@@ -271,6 +277,11 @@ port_is_listening() {
   ss -ltn "sport = :$PORT" 2>/dev/null | tail -n +2 | grep -q .
 }
 
+runtime_http_responds() {
+  command -v curl >/dev/null 2>&1 \
+    && curl -fsS -I --max-time 2 "http://127.0.0.1:$PORT/" >/dev/null 2>&1
+}
+
 resolve_wsl_address() {
   hostname -I | awk '{ print $1 }'
 }
@@ -478,8 +489,14 @@ run_server() {
     "--server.port=$PORT" \
     "--schema.uri=http://127.0.0.1:$PORT" \
     --builder.model.execute.num=20 \
+    "--builder.kag.autoSchema.enabled=$BUILDER_AUTO_SCHEMA_ENABLED" \
     "--scheduler.handler.type=$SCHEDULER_HANDLER_TYPE" \
     "--scheduler.metadata.store.type=$SCHEDULER_METADATA_STORE_TYPE" \
+    "--scheduler.memory.task.corePoolSize=$SCHEDULER_MEMORY_TASK_CORE_POOL_SIZE" \
+    "--scheduler.memory.task.maxPoolSize=$SCHEDULER_MEMORY_TASK_MAX_POOL_SIZE" \
+    "--scheduler.memory.task.queueCapacity=$SCHEDULER_MEMORY_TASK_QUEUE_CAPACITY" \
+    "--scheduler.startup.recover.enabled=$SCHEDULER_STARTUP_RECOVER_ENABLED" \
+    "--scheduler.startup.recover.unlockRunningTasks.enabled=$SCHEDULER_STARTUP_RECOVER_UNLOCK_RUNNING_TASKS_ENABLED" \
     "--noAuthCheckWhitelist=$NO_AUTH_CHECK_WHITELIST" \
     --scheduler.handler.process.period=300 \
     "--python.exec=$PYTHON_EXEC" \
@@ -575,8 +592,20 @@ stop_server() {
 }
 
 status_server() {
+  local existing_pid
+  existing_pid=$(read_pid)
   if is_running; then
     echo "OpenSPG local server is running (pid=$(read_pid), port=$PORT)"
+    return 0
+  fi
+  if runtime_http_responds; then
+    if [[ "$existing_pid" =~ ^[0-9]+$ ]]; then
+      mkdir -p "$RUNTIME_DIR"
+      printf '%s\n' "$existing_pid" >"$PID_FILE"
+      echo "OpenSPG local server is running (pid=$existing_pid, port=$PORT)"
+    else
+      echo "OpenSPG local server is running (pid=unknown, port=$PORT)"
+    fi
     return 0
   fi
   echo "OpenSPG local server is not running (port=$PORT)"

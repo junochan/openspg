@@ -47,6 +47,9 @@ public class DefaultValue {
   @Value("${builder.subgraph.batch.max:100}")
   private Integer subGraphBatchMax;
 
+  @Value("${builder.kag.autoSchema.enabled:true}")
+  private Boolean builderKagAutoSchemaEnabled;
+
   @Value("${python.exec:}")
   private String pythonExec;
 
@@ -76,6 +79,21 @@ public class DefaultValue {
 
   @Value("${python.worker.fallbackToPemja:true}")
   private Boolean pythonWorkerFallbackToPemja;
+
+  @Value("${scheduler.memory.task.corePoolSize:4}")
+  private Integer schedulerMemoryTaskCorePoolSize;
+
+  @Value("${scheduler.memory.task.maxPoolSize:4}")
+  private Integer schedulerMemoryTaskMaxPoolSize;
+
+  @Value("${scheduler.memory.task.queueCapacity:1000}")
+  private Integer schedulerMemoryTaskQueueCapacity;
+
+  @Value("${scheduler.startup.recover.enabled:true}")
+  private Boolean schedulerStartupRecoverEnabled;
+
+  @Value("${scheduler.startup.recover.unlockRunningTasks.enabled:true}")
+  private Boolean schedulerStartupRecoverUnlockRunningTasksEnabled;
 
   @Value("${objectStorage.builder.bucketName:}")
   private String builderBucketName;

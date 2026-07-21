@@ -97,7 +97,9 @@ public class ComputingEngineAsyncTask extends AsyncTaskExecuteTemplate {
             ? value.getSchemaUrlHost()
             : value.getWebRequestUrl();
     if (StringUtils.isBlank(command) && !BuilderConstant.KAG_COMMAND.equals(builderJob.getType())) {
-      JSONObject config = CommonUtils.getKagBuilderConfig(project, builderJob, url);
+      JSONObject config =
+          CommonUtils.getKagBuilderConfig(
+              project, builderJob, url, value.getBuilderKagAutoSchemaEnabled());
       String input = CommonUtils.getKagBuilderInput(builderJob, instance.getSchedulerDate());
       extension.put(
           BuilderConstant.COMMAND,

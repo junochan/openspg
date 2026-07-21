@@ -92,6 +92,11 @@ public class CommonUtils {
 
   public static JSONObject getKagBuilderConfig(
       Project project, BuilderJob builderJob, String hostAddr) {
+    return getKagBuilderConfig(project, builderJob, hostAddr, true);
+  }
+
+  public static JSONObject getKagBuilderConfig(
+      Project project, BuilderJob builderJob, String hostAddr, boolean autoSchemaEnabled) {
     JSONObject extension = JSON.parseObject(builderJob.getExtension());
 
     JSONObject config = new JSONObject();
@@ -129,7 +134,7 @@ public class CommonUtils {
       JSONObject splitter = getSplitterConfig(project, extension, null);
       chain.put(BuilderConstant.SPLITTER, splitter);
 
-      JSONObject extractor = getExtractorConfig(project, extension, null);
+      JSONObject extractor = getExtractorConfig(project, extension, null, autoSchemaEnabled);
       chain.put(BuilderConstant.EXTRACTOR, extractor);
 
       JSONObject postProcessor = new JSONObject();
@@ -210,6 +215,14 @@ public class CommonUtils {
 
   public static JSONObject getExtractorConfig(
       Project project, JSONObject builderExtension, JSONObject extractorConfig) {
+    return getExtractorConfig(project, builderExtension, extractorConfig, true);
+  }
+
+  public static JSONObject getExtractorConfig(
+      Project project,
+      JSONObject builderExtension,
+      JSONObject extractorConfig,
+      boolean autoSchemaEnabled) {
     if (extractorConfig == null) {
       extractorConfig = new JSONObject();
     }
@@ -221,7 +234,9 @@ public class CommonUtils {
     extractorConfig.put(BuilderConstant.LLM, llm);
 
     Boolean autoSchema = true;
-    if (extractConfig != null && extractConfig.containsKey(BuilderConstant.AUTO_SCHEMA)) {
+    if (!autoSchemaEnabled) {
+      autoSchema = false;
+    } else if (extractConfig != null && extractConfig.containsKey(BuilderConstant.AUTO_SCHEMA)) {
       autoSchema = extractConfig.getBoolean(BuilderConstant.AUTO_SCHEMA);
     }
     if (autoSchema) {

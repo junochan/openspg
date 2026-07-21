@@ -146,7 +146,11 @@ public class KagBuilderAsyncTask extends AsyncTaskExecuteTemplate {
       Project project = projectService.queryById(projectId);
       BuilderJob builderJob = builderJobService.getById(Long.valueOf(job.getInvokerId()));
       JSONObject config =
-          CommonUtils.getKagBuilderConfig(project, builderJob, value.getSchemaUrlHost());
+          CommonUtils.getKagBuilderConfig(
+              project,
+              builderJob,
+              value.getSchemaUrlHost(),
+              value.getBuilderKagAutoSchemaEnabled());
       String input = CommonUtils.getKagBuilderInput(builderJob, instance.getSchedulerDate());
       PemjaConfig pemjaConfig =
           new PemjaConfig(

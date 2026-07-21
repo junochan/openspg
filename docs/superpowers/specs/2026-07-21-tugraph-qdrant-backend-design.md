@@ -253,3 +253,4 @@ Manual verification:
 - Choose Qdrant Java integration style: official Java client if Java 8 compatible, otherwise HTTP/Forest client consistent with the Elasticsearch implementation.
 - Decide whether TuGraph PageRank must be implemented in this phase or can return a clear unsupported response.
 - Decide whether text search fallback is acceptable for production or requires a Qdrant version with text indexes.
+

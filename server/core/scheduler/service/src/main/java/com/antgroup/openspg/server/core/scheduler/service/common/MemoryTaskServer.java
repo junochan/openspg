@@ -24,11 +24,16 @@ import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Future;
 import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.RejectedExecutionHandler;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
+import javax.annotation.PostConstruct;
+import javax.annotation.PreDestroy;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.exception.ExceptionUtils;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 @Service
@@ -40,14 +45,74 @@ public class MemoryTaskServer {
   private final ConcurrentMap<String, SchedulerTask> taskMap = new ConcurrentHashMap<>();
   private final ConcurrentMap<String, Future<?>> futureMap = new ConcurrentHashMap<>();
 
-  private final ExecutorService executorService =
-      new ThreadPoolExecutor(
-          3,
-          10,
-          60 * 60,
-          TimeUnit.SECONDS,
-          new LinkedBlockingQueue<>(1000),
-          new ThreadPoolExecutor.CallerRunsPolicy());
+  @Value("${scheduler.memory.task.corePoolSize:4}")
+  private Integer corePoolSize;
+
+  @Value("${scheduler.memory.task.maxPoolSize:4}")
+  private Integer maxPoolSize;
+
+  @Value("${scheduler.memory.task.queueCapacity:1000}")
+  private Integer queueCapacity;
+
+  private ExecutorService executorService;
+
+  public MemoryTaskServer() {}
+
+  MemoryTaskServer(
+      SchedulerService schedulerService, int corePoolSize, int maxPoolSize, int queueCapacity) {
+    this.schedulerService = schedulerService;
+    this.corePoolSize = corePoolSize;
+    this.maxPoolSize = maxPoolSize;
+    this.queueCapacity = queueCapacity;
+    this.executorService = createExecutor(corePoolSize, maxPoolSize, queueCapacity);
+  }
+
+  @PostConstruct
+  public void init() {
+    if (executorService == null) {
+      executorService = createExecutor(corePoolSize, maxPoolSize, queueCapacity);
+    }
+  }
+
+  @PreDestroy
+  public void shutdown() {
+    if (executorService != null) {
+      executorService.shutdownNow();
+    }
+  }
+
+  private static ExecutorService createExecutor(
+      Integer corePoolSize, Integer maxPoolSize, Integer queueCapacity) {
+    int normalizedCorePoolSize = positiveValue(corePoolSize, 4);
+    int normalizedMaxPoolSize = positiveValue(maxPoolSize, normalizedCorePoolSize);
+    if (normalizedMaxPoolSize < normalizedCorePoolSize) {
+      normalizedMaxPoolSize = normalizedCorePoolSize;
+    }
+    int normalizedQueueCapacity = positiveValue(queueCapacity, 1000);
+    RejectedExecutionHandler handler =
+        (r, executor) -> {
+          if (executor.isShutdown()) {
+            throw new RejectedExecutionException("Memory task executor has been shut down");
+          }
+          try {
+            executor.getQueue().put(r);
+          } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new RejectedExecutionException("Interrupted while enqueueing memory task", e);
+          }
+        };
+    return new ThreadPoolExecutor(
+        normalizedCorePoolSize,
+        normalizedMaxPoolSize,
+        60 * 60,
+        TimeUnit.SECONDS,
+        new LinkedBlockingQueue<>(normalizedQueueCapacity),
+        handler);
+  }
+
+  private static int positiveValue(Integer value, int defaultValue) {
+    return value == null || value <= 0 ? defaultValue : value;
+  }
 
   public String submit(MemoryTaskCallable<String> taskCallable, String taskId, Long instanceId) {
     SchedulerTask taskInfo = new SchedulerTask();
@@ -56,6 +121,7 @@ public class MemoryTaskServer {
     taskInfo.setInstanceId(instanceId);
     taskMap.put(taskId, taskInfo);
     taskCallable.setTask(taskInfo);
+    init();
 
     Future<?> future =
         CompletableFuture.supplyAsync(
