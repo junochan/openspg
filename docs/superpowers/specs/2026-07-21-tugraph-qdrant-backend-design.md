@@ -56,7 +56,7 @@ cloudext.graphstore.url=tugraph://host:port?accessId=user&accessKey=password&gra
 Search engine URL:
 
 ```properties
-cloudext.searchengine.url=qdrant://host:6334?scheme=http&collectionPrefix=openspg&apiKey=...&namespace=...
+cloudext.searchengine.url=qdrant://host:6333?scheme=http&collectionPrefix=openspg&apiKey=...&namespace=...
 ```
 
 Supported Qdrant URL parameters:
@@ -250,7 +250,7 @@ Manual verification:
 
 ## Open Decisions
 
-- Choose Qdrant Java integration style: official Java client if Java 8 compatible, otherwise HTTP/Forest client consistent with the Elasticsearch implementation.
+- Use Qdrant's HTTP API through Forest, matching the existing Elasticsearch implementation style and avoiding new gRPC/runtime dependencies.
 - Decide whether TuGraph PageRank must be implemented in this phase or can return a clear unsupported response.
 - Decide whether text search fallback is acceptable for production or requires a Qdrant version with text indexes.
 
