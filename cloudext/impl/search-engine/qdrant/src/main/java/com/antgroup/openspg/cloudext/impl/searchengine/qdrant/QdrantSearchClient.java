@@ -255,24 +255,24 @@ public class QdrantSearchClient extends BaseIdxSearchEngineClient {
 
     Integer customLimit = positiveInteger(body.get("limit"));
     int pageLimit = customLimit == null ? requestLimit : customLimit;
-    if (customLimit == null) {
-      body.put("limit", requestLimit);
-    }
 
     Integer customOffset = positiveInteger(body.get("offset"));
-    int pageOffset;
     if (customOffset != null) {
-      pageOffset = customOffset;
-    } else if (body.containsKey("offset")) {
-      pageOffset = 0;
-      body.put("offset", 0);
-    } else {
-      pageOffset = requestOffset;
-      if (requestOffset > 0) {
-        body.put("offset", requestOffset);
-      }
+      body.put("limit", pageLimit);
+      return new PageParams(0, pageLimit);
     }
-    return new PageParams(pageOffset, pageLimit);
+    if (body.containsKey("offset")) {
+      body.put("offset", 0);
+      body.put("limit", pageLimit);
+      return new PageParams(0, pageLimit);
+    }
+
+    if (requestOffset > 0) {
+      body.put("limit", fetchLimit(requestOffset, pageLimit));
+    } else {
+      body.put("limit", pageLimit);
+    }
+    return new PageParams(requestOffset, pageLimit);
   }
 
   private static Integer positiveInteger(Object value) {

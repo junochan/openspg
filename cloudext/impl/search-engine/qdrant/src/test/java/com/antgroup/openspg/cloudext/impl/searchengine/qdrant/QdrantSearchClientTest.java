@@ -27,6 +27,7 @@ import com.antgroup.openspg.cloudext.impl.searchengine.qdrant.model.QdrantSearch
 import com.antgroup.openspg.cloudext.impl.searchengine.qdrant.model.QdrantUpsertRequest;
 import com.antgroup.openspg.cloudext.interfaces.searchengine.model.idx.record.IdxRecord;
 import com.antgroup.openspg.cloudext.interfaces.searchengine.model.request.SearchRequest;
+import com.antgroup.openspg.cloudext.interfaces.searchengine.model.request.query.CustomSearchQuery;
 import com.antgroup.openspg.cloudext.interfaces.searchengine.model.request.query.FullTextSearchQuery;
 import com.dtflys.forest.http.ForestResponse;
 import java.io.InputStream;
@@ -101,7 +102,7 @@ class QdrantSearchClientTest {
     QdrantSearchClient.PageParams params = QdrantSearchClient.customPageParams(body, request);
 
     assertEquals(2, params.getLimit());
-    assertEquals(1, params.getOffset());
+    assertEquals(0, params.getOffset());
     assertEquals(2, body.getInteger("limit"));
     assertEquals(1, body.getInteger("offset"));
   }
@@ -124,8 +125,42 @@ class QdrantSearchClientTest {
 
     assertEquals(3, missingParams.getLimit());
     assertEquals(4, missingParams.getOffset());
-    assertEquals(3, missing.getInteger("limit"));
-    assertEquals(4, missing.getInteger("offset"));
+    assertEquals(7, missing.getInteger("limit"));
+    assertFalse(missing.containsKey("offset"));
+  }
+
+  @Test
+  void shouldFetchEnoughForRequestOffsetWhenCustomBodyHasPositiveLimitWithoutOffset() {
+    SearchRequest request = new SearchRequest(null, null, 4, 3);
+    JSONObject body = JSONObject.parseObject("{\"limit\":2}");
+
+    QdrantSearchClient.PageParams params = QdrantSearchClient.customPageParams(body, request);
+
+    assertEquals(2, params.getLimit());
+    assertEquals(4, params.getOffset());
+    assertEquals(6, body.getInteger("limit"));
+    assertFalse(body.containsKey("offset"));
+  }
+
+  @Test
+  void shouldNotDoublePageExplicitCustomOffset() throws Exception {
+    QdrantSearchClient client =
+        new QdrantSearchClient(
+            "qdrant://localhost:6333?collectionPrefix=openspg&namespace=SmartIMS");
+    FakePointClient pointClient = new FakePointClient();
+    pointClient.customDocIds = Arrays.asList("doc-1", "doc-2", "doc-3", "doc-4");
+    setField(client, "pointClient", pointClient);
+
+    SearchRequest request =
+        new SearchRequest("PersonIdx", new CustomSearchQuery("{\"offset\":1,\"limit\":2}"), 0, 10);
+
+    List<IdxRecord> records = client.search(request);
+
+    assertEquals(2, records.size());
+    assertEquals("doc-2", records.get(0).getDocId());
+    assertEquals("doc-3", records.get(1).getDocId());
+    assertEquals(1, pointClient.lastScrollRequest.get("offset"));
+    assertEquals(2, pointClient.lastScrollRequest.get("limit"));
   }
 
   @Test
@@ -193,6 +228,8 @@ class QdrantSearchClientTest {
   private static class FakePointClient implements QdrantPointClient {
 
     private final List<String> scrolledCollections = new ArrayList<>();
+    private List<String> customDocIds = new ArrayList<>();
+    private Map<String, Object> lastScrollRequest;
 
     @Override
     public ForestResponse<String> upsert(String collectionName, QdrantUpsertRequest request) {
@@ -218,12 +255,39 @@ class QdrantSearchClientTest {
     @Override
     public ForestResponse<String> scroll(String collectionName, Map<String, Object> request) {
       scrolledCollections.add(collectionName);
+      lastScrollRequest = request;
+      if (!customDocIds.isEmpty()) {
+        int offset =
+            request.get("offset") instanceof Number
+                ? ((Number) request.get("offset")).intValue()
+                : 0;
+        int limit =
+            request.get("limit") instanceof Number
+                ? ((Number) request.get("limit")).intValue()
+                : customDocIds.size();
+        return FakeForestResponse.success(
+            pointsResponse(QdrantSearchClient.page(customDocIds, offset, limit)));
+      }
       if ("openspg_smartims_person".equals(collectionName)) {
         return FakeForestResponse.success(
             "{\"result\":{\"points\":[{\"payload\":{\"idxName\":\"PersonIdx\",\"label\":\"Person\",\"id\":\"person-1\"}}]}}");
       }
       return FakeForestResponse.success(
           "{\"result\":{\"points\":[{\"payload\":{\"idxName\":\"CompanyIdx\",\"label\":\"Company\",\"id\":\"company-1\"}}]}}");
+    }
+
+    private String pointsResponse(List<String> docIds) {
+      StringBuilder builder = new StringBuilder("{\"result\":{\"points\":[");
+      for (int i = 0; i < docIds.size(); i++) {
+        if (i > 0) {
+          builder.append(",");
+        }
+        builder
+            .append("{\"payload\":{\"idxName\":\"PersonIdx\",\"label\":\"Person\",\"id\":\"")
+            .append(docIds.get(i))
+            .append("\"}}");
+      }
+      return builder.append("]}}").toString();
     }
   }
 
