@@ -19,6 +19,8 @@ services:
     ]
 
   neo4j:
+    profiles:
+      - neo4j
     image: spg-registry.cn-hangzhou.cr.aliyuncs.com/spg/openspg-neo4j:latest
     container_name: release-openspg-neo4j
     ports:

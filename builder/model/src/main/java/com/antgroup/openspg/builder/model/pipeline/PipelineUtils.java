@@ -15,8 +15,8 @@ package com.antgroup.openspg.builder.model.pipeline;
 import com.alibaba.fastjson.JSON;
 import com.alibaba.fastjson.JSONObject;
 import com.antgroup.openspg.builder.model.pipeline.config.ExtractPostProcessorNodeConfig;
+import com.antgroup.openspg.builder.model.pipeline.config.GraphStoreSinkNodeConfig;
 import com.antgroup.openspg.builder.model.pipeline.config.LLMNlExtractNodeConfig;
-import com.antgroup.openspg.builder.model.pipeline.config.Neo4jSinkNodeConfig;
 import com.antgroup.openspg.builder.model.pipeline.config.OperatorConfig;
 import com.antgroup.openspg.builder.model.pipeline.config.ParagraphSplitNodeConfig;
 import com.antgroup.openspg.builder.model.pipeline.config.StringSourceNodeConfig;
@@ -84,7 +84,7 @@ public class PipelineUtils {
     JSONObject extractConfig = extension.getJSONObject(BuilderConstant.EXTRACT_CONFIG);
     Boolean autoWrite =
         (extractConfig == null) ? true : extractConfig.getBoolean(BuilderConstant.AUTO_WRITE);
-    Node sink = new Node(sinkId, "Writer", new Neo4jSinkNodeConfig(autoWrite));
+    Node sink = new Node(sinkId, "Writer", new GraphStoreSinkNodeConfig(autoWrite));
     nodes.add(sink);
     edges.add(new Edge(alignmentId, sinkId));
 
