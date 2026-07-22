@@ -26,7 +26,7 @@ services:
       '--server.repository.impl.jdbc.host=mysql',
       '--server.repository.impl.jdbc.password=openspg',
       '--builder.model.execute.num=20',
-      '--cloudext.graphstore.url=tugraph://release-openspg-tugraph:7070?accessId=admin&accessKey=73@TuGraph&graphName=default&timeout=30',
+      '--cloudext.graphstore.url=tugraph://release-openspg-tugraph:9090?accessId=admin&accessKey=73@TuGraph&graphName=default&timeout=30',
       '--cloudext.searchengine.url=qdrant://release-openspg-qdrant:6333?scheme=http&collectionPrefix=openspg'
     ]
 
@@ -87,6 +87,7 @@ services:
     container_name: release-openspg-tugraph
     ports:
       - "7070:7070"
+      - "9090:9090"
     volumes:
       - /etc/localtime:/etc/localtime:ro
 
