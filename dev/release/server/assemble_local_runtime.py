@@ -13,6 +13,7 @@ from pathlib import Path
 
 
 MANIFEST_ENTRY = "META-INF/MANIFEST.MF"
+CLASSPATH_INDEX = "BOOT-INF/classpath.idx"
 LIB_PREFIX = "BOOT-INF/lib/"
 STATIC_PREFIX = "BOOT-INF/classes/static/"
 STATIC_INDEX = STATIC_PREFIX + "index.html"
@@ -223,6 +224,7 @@ def _validate_base_and_plan_replacements(
                 )
 
             replacements = {}
+            additions = {}
             preserved_app_coordinates = set()
             for entry in libraries:
                 coordinates = read_maven_coordinates(archive.read(entry))
@@ -268,17 +270,32 @@ def _validate_base_and_plan_replacements(
     unmatched_coordinates = (
         set(local_modules) - replaced_coordinates - preserved_app_coordinates
     )
-    if unmatched_coordinates:
-        details = ", ".join(
-            ":".join(coordinate) for coordinate in sorted(unmatched_coordinates)
-        )
-        raise RuntimeError(
-            f"local modules are missing from the official runtime: {details}"
-        )
-    return replacements
+    used_entries = set(libraries)
+    for coordinate in sorted(unmatched_coordinates):
+        path = local_modules[coordinate]
+        entry = LIB_PREFIX + path.name
+        if entry in used_entries:
+            raise RuntimeError(
+                "local module missing from the official runtime conflicts with "
+                f"existing runtime entry {entry}: {':'.join(coordinate)}"
+            )
+        used_entries.add(entry)
+        additions[entry] = (coordinate, path)
+    return replacements, additions
 
 
-def _write_runtime(base_jar, temporary, static_files, replacements):
+def _append_classpath_entries(data, added_entries):
+    if not added_entries:
+        return data
+    text = data.decode("utf-8")
+    if text and not text.endswith("\n"):
+        text += "\n"
+    for entry in sorted(added_entries):
+        text += f'- "{entry}"\n'
+    return text.encode("utf-8")
+
+
+def _write_runtime(base_jar, temporary, static_files, replacements, additions):
     with zipfile.ZipFile(base_jar) as original, zipfile.ZipFile(
         temporary, "w"
     ) as assembled:
@@ -291,7 +308,13 @@ def _write_runtime(base_jar, temporary, static_files, replacements):
                 data = original.read(info.filename)
             else:
                 data = replacement[1].read_bytes()
+            if info.filename == CLASSPATH_INDEX:
+                data = _append_classpath_entries(data, additions)
             assembled.writestr(info, data)
+        for name, (_coordinate, path) in sorted(additions.items()):
+            assembled.writestr(
+                name, path.read_bytes(), compress_type=zipfile.ZIP_STORED
+            )
         for name, data in sorted(static_files.items()):
             assembled.writestr(name, data, compress_type=zipfile.ZIP_DEFLATED)
 
@@ -324,6 +347,7 @@ def _verify_runtime(
     output_jar,
     static_files,
     replacements,
+    additions,
     expected_app_modules,
 ):
     with zipfile.ZipFile(base_jar) as original, zipfile.ZipFile(
@@ -339,7 +363,8 @@ def _verify_runtime(
             name for name in original_names if not _is_static_entry(name)
         }
         output_non_static = {name for name in output_names if not _is_static_entry(name)}
-        if output_non_static != original_non_static:
+        expected_non_static = original_non_static | set(additions)
+        if output_non_static != expected_non_static:
             raise RuntimeError("assembled runtime changed non-static outer entries")
 
         output_static = {name for name in output_names if _is_static_entry(name)}
@@ -360,6 +385,8 @@ def _verify_runtime(
         for name in sorted(original_non_static):
             if name in replacements:
                 continue
+            if name == CLASSPATH_INDEX and additions:
+                continue
             if _entry_digest(original, name) != _entry_digest(assembled, name):
                 raise RuntimeError(f"assembled runtime changed official entry: {name}")
 
@@ -373,6 +400,21 @@ def _verify_runtime(
                 raise RuntimeError(
                     f"assembled runtime changed nested Jar compression: {name}"
                 )
+
+        for name, (_, path) in additions.items():
+            if _entry_digest(assembled, name) != _path_digest(path):
+                raise RuntimeError(f"assembled runtime added module differs: {name}")
+            if assembled.getinfo(name).compress_type != zipfile.ZIP_STORED:
+                raise RuntimeError(
+                    f"assembled runtime added module is not stored: {name}"
+                )
+        if additions and CLASSPATH_INDEX in output_names:
+            classpath_index = assembled.read(CLASSPATH_INDEX).decode("utf-8")
+            for name in additions:
+                if f'- "{name}"' not in classpath_index:
+                    raise RuntimeError(
+                        f"assembled runtime classpath index is missing added module: {name}"
+                    )
 
         app_modules = sorted(name for name in output_names if _is_openspgapp(name))
         if len(app_modules) != expected_app_modules:
@@ -401,7 +443,17 @@ def _verify_runtime(
                 "localJar": str(path),
             }
         )
+    added_modules = []
+    for entry, (coordinate, path) in sorted(additions.items()):
+        added_modules.append(
+            {
+                "coordinate": list(coordinate),
+                "entry": entry,
+                "localJar": str(path),
+            }
+        )
     return {
+        "addedModules": added_modules,
         "inventory": inventory,
         "output": str(output_jar),
         "replacedModules": replaced_modules,
@@ -424,7 +476,7 @@ def assemble_local_runtime(
 
     static_files = _collect_static_files(static_dir)
     local_modules = discover_local_modules(repo_root)
-    replacements = _validate_base_and_plan_replacements(
+    replacements, additions = _validate_base_and_plan_replacements(
         base_jar, local_modules, expected_app_modules
     )
 
@@ -435,13 +487,14 @@ def assemble_local_runtime(
     os.close(descriptor)
     temporary = Path(temporary_name)
     try:
-        _write_runtime(base_jar, temporary, static_files, replacements)
+        _write_runtime(base_jar, temporary, static_files, replacements, additions)
         report = _verify_runtime(
             base_jar,
             temporary,
             output_jar,
             static_files,
             replacements,
+            additions,
             expected_app_modules,
         )
         os.chmod(temporary, stat.S_IMODE(base_jar.stat().st_mode))
