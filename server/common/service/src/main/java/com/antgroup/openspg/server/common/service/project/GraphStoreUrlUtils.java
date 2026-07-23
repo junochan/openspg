@@ -39,11 +39,21 @@ public final class GraphStoreUrlUtils {
   public static String buildProjectGraphStoreUrl(
       String defaultUrl, JSONObject graphStore, String namespace) {
     String baseUrl = defaultUrl;
+    boolean explicitTuGraphGraphName = false;
+    boolean switchingProvider = false;
     if (graphStore != null && StringUtils.isNotBlank(graphStore.getString(URI))) {
-      baseUrl = graphStore.getString(URI);
+      String graphStoreUrl = graphStore.getString(URI);
+      switchingProvider = isSwitchingBetweenEmbeddedGraphStores(defaultUrl, graphStoreUrl);
+      if (!switchingProvider) {
+        baseUrl = graphStoreUrl;
+        explicitTuGraphGraphName = hasQueryParam(baseUrl, GRAPH_NAME);
+      }
     }
 
-    MultiValueMap<String, String> queryParams = getQueryParams(baseUrl);
+    MultiValueMap<String, String> queryParams = getQueryParams(defaultUrl);
+    if (!StringUtils.equals(defaultUrl, baseUrl)) {
+      queryParams.putAll(getQueryParams(baseUrl));
+    }
     if (graphStore != null) {
       for (Map.Entry<String, Object> entry : graphStore.entrySet()) {
         String key = entry.getKey();
@@ -51,10 +61,16 @@ public final class GraphStoreUrlUtils {
         if (URI.equals(key) || value == null) {
           continue;
         }
+        if (switchingProvider && isProviderCredential(key)) {
+          continue;
+        }
+        if (GRAPH_NAME.equals(key) && StringUtils.isNotBlank(String.valueOf(value))) {
+          explicitTuGraphGraphName = true;
+        }
         queryParams.put(key, Collections.singletonList(String.valueOf(value)));
       }
     }
-    fillTuGraphCompatibleParams(baseUrl, queryParams, namespace);
+    fillTuGraphCompatibleParams(baseUrl, queryParams, namespace, explicitTuGraphGraphName);
     putIfNotBlank(queryParams, NAMESPACE, namespace);
     return rebuildUrl(baseUrl, queryParams);
   }
@@ -80,15 +96,48 @@ public final class GraphStoreUrlUtils {
     return queryParams;
   }
 
+  private static boolean hasQueryParam(String url, String key) {
+    UriComponents uriComponents = UriComponentsBuilder.fromUriString(url).build();
+    return StringUtils.isNotBlank(uriComponents.getQueryParams().getFirst(key));
+  }
+
+  private static boolean isSwitchingBetweenEmbeddedGraphStores(
+      String defaultUrl, String storedUrl) {
+    if (StringUtils.isBlank(defaultUrl) || StringUtils.isBlank(storedUrl)) {
+      return false;
+    }
+    String defaultScheme = UriComponentsBuilder.fromUriString(defaultUrl).build().getScheme();
+    String storedScheme = UriComponentsBuilder.fromUriString(storedUrl).build().getScheme();
+    return isEmbeddedGraphStore(defaultScheme)
+        && isEmbeddedGraphStore(storedScheme)
+        && !StringUtils.equalsIgnoreCase(defaultScheme, storedScheme);
+  }
+
+  private static boolean isEmbeddedGraphStore(String scheme) {
+    return NEO4J_SCHEME.equalsIgnoreCase(scheme) || TUGRAPH_SCHEME.equalsIgnoreCase(scheme);
+  }
+
+  private static boolean isProviderCredential(String key) {
+    return Neo4jConstants.USER.equals(key)
+        || Neo4jConstants.PASSWORD.equals(key)
+        || ACCESS_ID.equals(key)
+        || ACCESS_KEY.equals(key)
+        || GRAPH_NAME.equals(key)
+        || TIMEOUT.equals(key);
+  }
+
   private static void fillTuGraphCompatibleParams(
-      String url, MultiValueMap<String, String> queryParams, String namespace) {
+      String url,
+      MultiValueMap<String, String> queryParams,
+      String namespace,
+      boolean explicitGraphName) {
     UriComponents uriComponents = UriComponentsBuilder.fromUriString(url).build();
     if (!TUGRAPH_SCHEME.equalsIgnoreCase(uriComponents.getScheme())) {
       return;
     }
     copyFirstPresent(queryParams, Neo4jConstants.USER, ACCESS_ID);
     copyFirstPresent(queryParams, Neo4jConstants.PASSWORD, ACCESS_KEY);
-    if (StringUtils.isBlank(queryParams.getFirst(GRAPH_NAME))) {
+    if (!explicitGraphName) {
       String graphName = queryParams.getFirst(Neo4jConstants.DATABASE);
       if (StringUtils.isBlank(graphName) && StringUtils.isNotBlank(namespace)) {
         graphName = namespace.toLowerCase();

@@ -93,6 +93,73 @@ public class GraphStoreUrlUtilsTest {
   }
 
   @Test
+  public void buildProjectGraphStoreUrlUsesAutoDatabaseAsTuGraphGraphName() {
+    JSONObject graphStore = new JSONObject();
+    graphStore.put("database", "smartims");
+
+    String url =
+        GraphStoreUrlUtils.buildProjectGraphStoreUrl(
+            "tugraph://default-host:9090?accessId=admin&accessKey=secret&graphName=default&timeout=30",
+            graphStore,
+            "SmartIMS");
+
+    UriComponents uri = UriComponentsBuilder.fromUriString(url).build();
+    Assertions.assertEquals("tugraph", uri.getScheme());
+    Assertions.assertEquals("default-host", uri.getHost());
+    Assertions.assertEquals(9090, uri.getPort());
+    Assertions.assertEquals("admin", uri.getQueryParams().getFirst("accessId"));
+    Assertions.assertEquals("secret", uri.getQueryParams().getFirst("accessKey"));
+    Assertions.assertEquals("smartims", uri.getQueryParams().getFirst("graphName"));
+    Assertions.assertEquals("SmartIMS", uri.getQueryParams().getFirst("namespace"));
+  }
+
+  @Test
+  public void buildProjectGraphStoreUrlMergesDefaultTuGraphAuthForCustomUri() {
+    JSONObject graphStore = new JSONObject();
+    graphStore.put("uri", "tugraph://custom-host:9090");
+    graphStore.put("database", "smartims");
+
+    String url =
+        GraphStoreUrlUtils.buildProjectGraphStoreUrl(
+            "tugraph://default-host:9090?accessId=admin&accessKey=secret&graphName=default&timeout=30",
+            graphStore,
+            "SmartIMS");
+
+    UriComponents uri = UriComponentsBuilder.fromUriString(url).build();
+    Assertions.assertEquals("custom-host", uri.getHost());
+    Assertions.assertEquals("admin", uri.getQueryParams().getFirst("accessId"));
+    Assertions.assertEquals("secret", uri.getQueryParams().getFirst("accessKey"));
+    Assertions.assertEquals("smartims", uri.getQueryParams().getFirst("graphName"));
+    Assertions.assertEquals("30", uri.getQueryParams().getFirst("timeout"));
+  }
+
+  @Test
+  public void buildProjectGraphStoreUrlUsesDefaultTuGraphWhenStoredProjectIsNeo4j() {
+    JSONObject graphStore = new JSONObject();
+    graphStore.put("uri", "neo4j://release-openspg-neo4j:7687");
+    graphStore.put("user", "neo4j");
+    graphStore.put("password", "neo4j@openspg");
+    graphStore.put("database", "smartims");
+
+    String url =
+        GraphStoreUrlUtils.buildProjectGraphStoreUrl(
+            "tugraph://default-host:9090?accessId=admin&accessKey=secret&graphName=default&timeout=30",
+            graphStore,
+            "SmartIMS");
+
+    UriComponents uri = UriComponentsBuilder.fromUriString(url).build();
+    Assertions.assertEquals("tugraph", uri.getScheme());
+    Assertions.assertEquals("default-host", uri.getHost());
+    Assertions.assertEquals(9090, uri.getPort());
+    Assertions.assertEquals("admin", uri.getQueryParams().getFirst("accessId"));
+    Assertions.assertEquals("secret", uri.getQueryParams().getFirst("accessKey"));
+    Assertions.assertEquals("smartims", uri.getQueryParams().getFirst("graphName"));
+    Assertions.assertEquals("SmartIMS", uri.getQueryParams().getFirst("namespace"));
+    Assertions.assertNull(uri.getQueryParams().getFirst("user"));
+    Assertions.assertNull(uri.getQueryParams().getFirst("password"));
+  }
+
+  @Test
   public void buildProjectSearchEngineUrlPreservesQdrantParams() {
     String url =
         GraphStoreUrlUtils.buildProjectSearchEngineUrl(

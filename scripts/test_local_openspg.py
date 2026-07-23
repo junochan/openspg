@@ -250,6 +250,20 @@ fi
         start_body = script.split("start_server() {", 1)[1].split("\n}", 1)[0]
         self.assertNotIn("ensure_infrastructure", start_body)
 
+    def test_start_does_not_require_base_image_when_runtime_exists(self):
+        script = SCRIPT.read_text(encoding="utf-8")
+
+        start_body = script.split("start_server() {", 1)[1].split("\n}", 1)[0]
+        self.assertNotIn("verify_image_alignment", start_body)
+
+    def test_restart_falls_back_to_existing_runtime_when_build_fails(self):
+        script = SCRIPT.read_text(encoding="utf-8")
+
+        restart_body = script.split("restart_server() {", 1)[1].split("\n}", 1)[0]
+        self.assertIn("base_image_is_available", script)
+        self.assertIn("build_runtime", restart_body)
+        self.assertIn("using existing runtime Jar for restart", script)
+
     def test_default_spring_config_can_be_created_for_local_docker_services(self):
         with tempfile.TemporaryDirectory() as directory:
             runtime_dir = Path(directory)
@@ -260,7 +274,10 @@ fi
             content = config_file.read_text(encoding="utf-8")
             self.assertIn("server.repository.impl.jdbc.host=127.0.0.1", content)
             self.assertIn("server.repository.impl.jdbc.port=3308", content)
-            self.assertIn("cloudext.graphstore.url=neo4j://127.0.0.1:7687", content)
+            self.assertIn("cloudext.graphstore.url=tugraph://127.0.0.1:9090", content)
+            self.assertIn("accessId=admin", content)
+            self.assertIn("accessKey=73@TuGraph", content)
+            self.assertIn("cloudext.searchengine.url=qdrant://127.0.0.1:6333", content)
             self.assertIn("cloudext.objectstorage.url=minio://127.0.0.1:19000", content)
 
     def test_start_detaches_java_into_a_new_session(self):
@@ -311,12 +328,12 @@ fi
         with tempfile.TemporaryDirectory() as directory:
             hosts_file = Path(directory) / "hosts"
             hosts_file.write_text(
-                "127.0.0.1 localhost # local-openspg-neo4j.invalid\n",
+                "127.0.0.1 localhost # local-openspg-tugraph.invalid\n",
                 encoding="utf-8",
             )
             env = os.environ.copy()
             env["OPENSPG_HOSTS_FILE"] = str(hosts_file)
-            env["OPENSPG_NEO4J_CONTAINER_HOST"] = "local-openspg-neo4j.invalid"
+            env["OPENSPG_TUGRAPH_CONTAINER_HOST"] = "local-openspg-tugraph.invalid"
 
             for _ in range(2):
                 result = subprocess.run(
@@ -333,12 +350,12 @@ fi
             aliases = [
                 line
                 for line in hosts_file.read_text(encoding="utf-8").splitlines()
-                if "local-openspg-neo4j.invalid" in line
+                if "local-openspg-tugraph.invalid" in line
             ]
             self.assertEqual(
                 [
-                    "127.0.0.1 localhost # local-openspg-neo4j.invalid",
-                    "127.0.0.1 local-openspg-neo4j.invalid",
+                    "127.0.0.1 localhost # local-openspg-tugraph.invalid",
+                    "127.0.0.1 local-openspg-tugraph.invalid",
                 ],
                 aliases,
             )
@@ -347,7 +364,7 @@ fi
         with tempfile.TemporaryDirectory() as directory:
             hosts_file = Path(directory) / "hosts"
             hosts_file.write_text(
-                "192.0.2.10 local-openspg-neo4j.invalid\n", encoding="utf-8"
+                "192.0.2.10 local-openspg-tugraph.invalid\n", encoding="utf-8"
             )
 
             result = self.run_script_with_runtime(
@@ -355,14 +372,14 @@ fi
                 directory,
                 {
                     "OPENSPG_HOSTS_FILE": str(hosts_file),
-                    "OPENSPG_NEO4J_CONTAINER_HOST": "local-openspg-neo4j.invalid",
+                    "OPENSPG_TUGRAPH_CONTAINER_HOST": "local-openspg-tugraph.invalid",
                 },
             )
 
             self.assertNotEqual(0, result.returncode)
             self.assertIn("non-local", result.stdout.lower())
             self.assertEqual(
-                "192.0.2.10 local-openspg-neo4j.invalid\n",
+                "192.0.2.10 local-openspg-tugraph.invalid\n",
                 hosts_file.read_text(encoding="utf-8"),
             )
 

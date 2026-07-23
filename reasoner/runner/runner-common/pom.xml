@@ -146,6 +146,10 @@
           <groupId>org.apache.hadoop</groupId>
           <artifactId>hadoop-yarn-server-resourcemanager</artifactId>
         </exclusion>
+        <exclusion>
+          <groupId>asm</groupId>
+          <artifactId>asm</artifactId>
+        </exclusion>
       </exclusions>
     </dependency>
     <!-- hive end -->

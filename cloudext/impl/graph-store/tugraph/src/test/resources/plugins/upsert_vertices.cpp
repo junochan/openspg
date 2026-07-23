@@ -22,6 +22,21 @@ using json = nlohmann::json;
 using namespace lgraph_api;
 using namespace std;
 
+static json parseRequest(const string& request) {
+    try {
+        json parsed = json::parse(request);
+        if (parsed.is_string()) {
+            return json::parse(parsed.get<string>());
+        }
+        return parsed;
+    } catch (const exception&) {
+        if (request.size() > 1 && request.front() == '"' && request.back() == '"') {
+            return json::parse(request.substr(1, request.size() - 2));
+        }
+        throw;
+    }
+}
+
 static FieldData JsonToFieldData(const json& j_object) {
     if (j_object.is_number_integer()) return FieldData(j_object.get<int64_t>());
     if (j_object.is_string()) return FieldData(j_object.get<string>());
@@ -35,7 +50,7 @@ extern "C" LGAPI bool Process(GraphDB &db, const std::string &request, std::stri
         auto t0 = std::chrono::steady_clock::now();
         int add_nodes = 0;
         int update_nodes = 0;
-        json input = json::parse(request);
+        json input = parseRequest(request);
         string node_type = input["type"].get<string>();
         string primary_field = input["key"].get<string>();
         auto nodes_count = input["nodes"].size();

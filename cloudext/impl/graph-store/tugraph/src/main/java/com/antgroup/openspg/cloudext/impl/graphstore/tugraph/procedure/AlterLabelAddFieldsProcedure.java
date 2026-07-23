@@ -126,8 +126,8 @@ public class AlterLabelAddFieldsProcedure extends BaseTuGraphProcedure {
   private static String getFieldString(LPGProperty lpgProperty) {
     return "['"
         + lpgProperty.getName()
-        + "',"
+        + "','"
         + TuGraphSchemaConvertor.toTuGraphDataType(lpgProperty.getType()).getLowercaseForm()
-        + ",null,true]";
+        + "',null,true]";
   }
 }

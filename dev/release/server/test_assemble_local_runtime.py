@@ -89,7 +89,8 @@ def write_base_jar(
         if include_manifest:
             archive.writestr("META-INF/MANIFEST.MF", manifest)
         archive.writestr("BOOT-INF/classes/example/OfficialOuter.class", b"outer")
-        archive.writestr("BOOT-INF/classpath.idx", b"official-classpath")
+        classpath = "".join(f'- "{name}"\n' for name in sorted(libraries))
+        archive.writestr("BOOT-INF/classpath.idx", classpath.encode())
         archive.writestr("BOOT-INF/classes/static/legacy/", b"")
         archive.writestr("BOOT-INF/classes/static/legacy/nested/", b"")
         if include_static_index:
@@ -451,6 +452,29 @@ class AssembleLocalRuntimeTest(unittest.TestCase):
                     '- "BOOT-INF/lib/unmatched-1.0.jar"',
                     archive.read("BOOT-INF/classpath.idx").decode(),
                 )
+
+    def test_drops_known_conflicting_runtime_libraries(self):
+        module = load_module()
+        dropped_name = "BOOT-INF/lib/asm-3.1.jar"
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            repo, base, static_dir, output = self.make_minimal_fixture(root)
+            libraries = self.base_libraries()
+            libraries[dropped_name] = make_module_jar(("asm", "asm", "3.1"), b"old-asm")
+            write_base_jar(base, libraries)
+
+            report = module.assemble_local_runtime(
+                repo,
+                base,
+                static_dir,
+                output,
+                expected_app_modules=1,
+            )
+
+            with zipfile.ZipFile(output) as archive:
+                self.assertNotIn(dropped_name, archive.namelist())
+                self.assertNotIn(dropped_name, archive.read("BOOT-INF/classpath.idx").decode())
+            self.assertIn(dropped_name, report["droppedLibraries"])
 
     def test_verification_failure_preserves_output_and_removes_temporary_jar(self):
         module = load_module()

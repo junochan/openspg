@@ -24,6 +24,11 @@ DEFAULT_STATIC_RELATIVE = Path(
 )
 EXCLUDED_CLASSIFIERS = ("executable", "sources", "javadoc", "tests")
 SIGNATURE_EXTENSIONS = (".sf", ".rsa", ".dsa", ".ec")
+DEFAULT_DROPPED_LIBRARIES = frozenset(
+    (
+        "BOOT-INF/lib/asm-3.1.jar",
+    )
+)
 
 
 def _parse_properties(data):
@@ -284,18 +289,29 @@ def _validate_base_and_plan_replacements(
     return replacements, additions
 
 
-def _append_classpath_entries(data, added_entries):
-    if not added_entries:
+def _rewrite_classpath_entries(data, added_entries, dropped_entries):
+    if not added_entries and not dropped_entries:
         return data
-    text = data.decode("utf-8")
-    if text and not text.endswith("\n"):
+    lines = data.decode("utf-8").splitlines()
+    if dropped_entries:
+        dropped_markers = {f'- "{entry}"' for entry in dropped_entries}
+        lines = [line for line in lines if line.strip() not in dropped_markers]
+    text = "\n".join(lines)
+    if text:
         text += "\n"
     for entry in sorted(added_entries):
         text += f'- "{entry}"\n'
     return text.encode("utf-8")
 
 
-def _write_runtime(base_jar, temporary, static_files, replacements, additions):
+def _write_runtime(
+    base_jar,
+    temporary,
+    static_files,
+    replacements,
+    additions,
+    dropped_libraries,
+):
     with zipfile.ZipFile(base_jar) as original, zipfile.ZipFile(
         temporary, "w"
     ) as assembled:
@@ -303,13 +319,15 @@ def _write_runtime(base_jar, temporary, static_files, replacements, additions):
         for info in original.infolist():
             if _is_static_entry(info.filename):
                 continue
+            if info.filename in dropped_libraries:
+                continue
             replacement = replacements.get(info.filename)
             if replacement is None:
                 data = original.read(info.filename)
             else:
                 data = replacement[1].read_bytes()
             if info.filename == CLASSPATH_INDEX:
-                data = _append_classpath_entries(data, additions)
+                data = _rewrite_classpath_entries(data, additions, dropped_libraries)
             assembled.writestr(info, data)
         for name, (_coordinate, path) in sorted(additions.items()):
             assembled.writestr(
@@ -348,6 +366,7 @@ def _verify_runtime(
     static_files,
     replacements,
     additions,
+    dropped_libraries,
     expected_app_modules,
 ):
     with zipfile.ZipFile(base_jar) as original, zipfile.ZipFile(
@@ -363,7 +382,7 @@ def _verify_runtime(
             name for name in original_names if not _is_static_entry(name)
         }
         output_non_static = {name for name in output_names if not _is_static_entry(name)}
-        expected_non_static = original_non_static | set(additions)
+        expected_non_static = (original_non_static - set(dropped_libraries)) | set(additions)
         if output_non_static != expected_non_static:
             raise RuntimeError("assembled runtime changed non-static outer entries")
 
@@ -383,9 +402,11 @@ def _verify_runtime(
             raise RuntimeError(f"assembled runtime has an invalid Start-Class: {start_class!r}")
 
         for name in sorted(original_non_static):
+            if name in dropped_libraries:
+                continue
             if name in replacements:
                 continue
-            if name == CLASSPATH_INDEX and additions:
+            if name == CLASSPATH_INDEX and (additions or dropped_libraries):
                 continue
             if _entry_digest(original, name) != _entry_digest(assembled, name):
                 raise RuntimeError(f"assembled runtime changed official entry: {name}")
@@ -408,12 +429,17 @@ def _verify_runtime(
                 raise RuntimeError(
                     f"assembled runtime added module is not stored: {name}"
                 )
-        if additions and CLASSPATH_INDEX in output_names:
+        if (additions or dropped_libraries) and CLASSPATH_INDEX in output_names:
             classpath_index = assembled.read(CLASSPATH_INDEX).decode("utf-8")
             for name in additions:
                 if f'- "{name}"' not in classpath_index:
                     raise RuntimeError(
                         f"assembled runtime classpath index is missing added module: {name}"
+                    )
+            for name in dropped_libraries:
+                if f'- "{name}"' in classpath_index:
+                    raise RuntimeError(
+                        f"assembled runtime classpath index still contains dropped module: {name}"
                     )
 
         app_modules = sorted(name for name in output_names if _is_openspgapp(name))
@@ -454,6 +480,7 @@ def _verify_runtime(
         )
     return {
         "addedModules": added_modules,
+        "droppedLibraries": sorted(dropped_libraries),
         "inventory": inventory,
         "output": str(output_jar),
         "replacedModules": replaced_modules,
@@ -479,6 +506,8 @@ def assemble_local_runtime(
     replacements, additions = _validate_base_and_plan_replacements(
         base_jar, local_modules, expected_app_modules
     )
+    with zipfile.ZipFile(base_jar) as archive:
+        dropped_libraries = set(DEFAULT_DROPPED_LIBRARIES).intersection(archive.namelist())
 
     output_jar.parent.mkdir(parents=True, exist_ok=True)
     descriptor, temporary_name = tempfile.mkstemp(
@@ -487,7 +516,14 @@ def assemble_local_runtime(
     os.close(descriptor)
     temporary = Path(temporary_name)
     try:
-        _write_runtime(base_jar, temporary, static_files, replacements, additions)
+        _write_runtime(
+            base_jar,
+            temporary,
+            static_files,
+            replacements,
+            additions,
+            dropped_libraries,
+        )
         report = _verify_runtime(
             base_jar,
             temporary,
@@ -495,6 +531,7 @@ def assemble_local_runtime(
             static_files,
             replacements,
             additions,
+            dropped_libraries,
             expected_app_modules,
         )
         os.chmod(temporary, stat.S_IMODE(base_jar.stat().st_mode))

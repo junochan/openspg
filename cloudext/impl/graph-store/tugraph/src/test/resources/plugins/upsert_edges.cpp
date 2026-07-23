@@ -22,6 +22,21 @@ using json = nlohmann::json;
 using namespace lgraph_api;
 using namespace std;
 
+static json parseRequest(const string& request) {
+    try {
+        json parsed = json::parse(request);
+        if (parsed.is_string()) {
+            return json::parse(parsed.get<string>());
+        }
+        return parsed;
+    } catch (const exception&) {
+        if (request.size() > 1 && request.front() == '"' && request.back() == '"') {
+            return json::parse(request.substr(1, request.size() - 2));
+        }
+        throw;
+    }
+}
+
 VertexIterator findVertex(Transaction& txn, string label, string field, FieldData value) {
     vector<string> labels;
     if (label.find('|') != string::npos) {
@@ -70,7 +85,7 @@ extern "C" LGAPI bool Process(GraphDB &db, const std::string &request, std::stri
     try {
         int updateEdges = 0;
         auto t0 = std::chrono::steady_clock::now();
-        json input = json::parse(request);
+        json input = parseRequest(request);
         string label = input["type"].get<string>();
         string fromLabel = input["srcType"].get<string>();
         string fromKey = input["srcKey"].get<string>();
