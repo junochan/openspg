@@ -61,7 +61,7 @@ Commands:
   build      Package local source modules and assemble the complete runtime Jar
   start      Start the host Java service without rebuilding
   stop       Stop only the host Java service managed by this script
-  restart    Rebuild and restart the host Java service
+  restart    Restart the host Java service without rebuilding
   windows-proxy  Forward a Windows TCP port to the WSL service port
   status     Show host Java service status
   logs       Follow the host Java service log
@@ -565,21 +565,6 @@ start_server() {
   exit 1
 }
 
-restart_server() {
-  if base_image_is_available; then
-    build_runtime
-  else
-    if [[ ! -f "$RUNTIME_JAR" ]]; then
-      echo "Base image is not available locally and no runtime Jar exists; run '$0 build' first" >&2
-      exit 1
-    fi
-    echo "Base image is not available locally; using existing runtime Jar for restart" >&2
-  fi
-
-  stop_server
-  start_server
-}
-
 stop_server() {
   if ! is_running; then
     echo "OpenSPG local server is not running (port=$PORT)"
@@ -676,7 +661,8 @@ case "$command" in
     ;;
   restart)
     acquire_lifecycle_lock
-    restart_server
+    stop_server
+    start_server
     ;;
   windows-proxy)
     configure_windows_port_proxy

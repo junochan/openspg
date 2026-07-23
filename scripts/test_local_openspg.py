@@ -61,6 +61,7 @@ fi
         self.assertIn("Usage:", result.stdout)
         self.assertIn("bootstrap", result.stdout)
         self.assertIn("restart", result.stdout)
+        self.assertIn("Restart the host Java service without rebuilding", result.stdout)
 
     def test_default_base_image_is_pinned_by_digest(self):
         script = SCRIPT.read_text(encoding="utf-8")
@@ -256,13 +257,14 @@ fi
         start_body = script.split("start_server() {", 1)[1].split("\n}", 1)[0]
         self.assertNotIn("verify_image_alignment", start_body)
 
-    def test_restart_falls_back_to_existing_runtime_when_build_fails(self):
+    def test_restart_reuses_existing_runtime_without_rebuilding(self):
         script = SCRIPT.read_text(encoding="utf-8")
 
-        restart_body = script.split("restart_server() {", 1)[1].split("\n}", 1)[0]
-        self.assertIn("base_image_is_available", script)
-        self.assertIn("build_runtime", restart_body)
-        self.assertIn("using existing runtime Jar for restart", script)
+        restart_body = script.split("  restart)\n", 1)[1].split("    ;;", 1)[0]
+        self.assertNotIn("build_runtime", restart_body)
+        self.assertIn("stop_server", restart_body)
+        self.assertIn("start_server", restart_body)
+
 
     def test_default_spring_config_can_be_created_for_local_docker_services(self):
         with tempfile.TemporaryDirectory() as directory:
