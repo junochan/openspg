@@ -33,7 +33,7 @@ PEMJA_SMOKE_SOURCE=$REPO_ROOT/dev/release/server/PemjaSmoke.java
 PEMJA_JAVA_JAR=$PYTHON_DIR/pemja-java.jar
 PEMJA_SMOKE_CLASSES=$RUNTIME_DIR/pemja-smoke-classes
 HOSTS_FILE=${OPENSPG_HOSTS_FILE:-/etc/hosts}
-NEO4J_CONTAINER_HOST=${OPENSPG_NEO4J_CONTAINER_HOST:-release-openspg-neo4j}
+TUGRAPH_CONTAINER_HOST=${OPENSPG_TUGRAPH_CONTAINER_HOST:-release-openspg-tugraph}
 SCHEDULER_HANDLER_TYPE=${OPENSPG_SCHEDULER_HANDLER_TYPE:-disabled}
 SCHEDULER_METADATA_STORE_TYPE=${OPENSPG_SCHEDULER_METADATA_STORE_TYPE:-local}
 PYTHON_WORKER_ENABLED=${OPENSPG_PYTHON_WORKER_ENABLED:-true}
@@ -111,6 +111,10 @@ verify_image_alignment() {
       exit 1
     fi
   done
+}
+
+base_image_is_available() {
+  resolve_base_image_id >/dev/null 2>&1
 }
 
 verify_java8() {
@@ -202,7 +206,7 @@ acquire_lifecycle_lock() {
 ensure_infrastructure() {
   require_command docker
   local container
-  for container in release-openspg-mysql release-openspg-neo4j release-openspg-minio; do
+  for container in release-openspg-mysql release-openspg-tugraph release-openspg-qdrant release-openspg-minio; do
     if [[ $(docker inspect -f '{{.State.Running}}' "$container" 2>/dev/null || true) != "true" ]]; then
       echo "Required infrastructure container is not running: $container" >&2
       exit 1
@@ -212,7 +216,7 @@ ensure_infrastructure() {
 
 ensure_host_aliases() {
   local alias_status
-  if awk -v host="$NEO4J_CONTAINER_HOST" '
+  if awk -v host="$TUGRAPH_CONTAINER_HOST" '
     {
       sub(/[[:space:]]*#.*/, "")
       for (i = 2; i <= NF; i++) {
@@ -237,11 +241,11 @@ ensure_host_aliases() {
     alias_status=$?
   fi
   if [[ $alias_status -eq 2 ]]; then
-    echo "$NEO4J_CONTAINER_HOST has a non-local mapping in $HOSTS_FILE" >&2
+    echo "$TUGRAPH_CONTAINER_HOST has a non-local mapping in $HOSTS_FILE" >&2
     exit 1
   fi
 
-  local alias_line="127.0.0.1 $NEO4J_CONTAINER_HOST"
+  local alias_line="127.0.0.1 $TUGRAPH_CONTAINER_HOST"
   if [[ -w "$HOSTS_FILE" ]]; then
     printf '%s\n' "$alias_line" >>"$HOSTS_FILE"
     return
@@ -262,13 +266,13 @@ ensure_config_file() {
   mkdir -p "$(dirname "$CONFIG_FILE")"
   cat >"$CONFIG_FILE" <<EOF
 # Local OpenSPG Spring Boot overrides.
-# Edit this file when deploying MySQL, Neo4j, or MinIO on another host.
+# Edit this file when deploying MySQL, TuGraph, Qdrant, or MinIO on another host.
 server.repository.impl.jdbc.host=127.0.0.1
 server.repository.impl.jdbc.port=3308
 server.repository.impl.jdbc.password=openspg
 
-cloudext.graphstore.url=neo4j://127.0.0.1:7687?user=neo4j&password=neo4j@openspg&database=neo4j
-cloudext.searchengine.url=neo4j://127.0.0.1:7687?user=neo4j&password=neo4j@openspg&database=neo4j
+cloudext.graphstore.url=tugraph://127.0.0.1:9090?accessId=admin&accessKey=73@TuGraph&graphName=default&timeout=30
+cloudext.searchengine.url=qdrant://127.0.0.1:6333?scheme=http&collectionPrefix=openspg
 cloudext.objectstorage.url=minio://127.0.0.1:19000?accessKey=minio&secretKey=minio@openspg
 EOF
 }
@@ -524,7 +528,6 @@ start_server() {
     echo "Local Python runtime is missing; run '$0 bootstrap' first" >&2
     exit 1
   fi
-  verify_image_alignment
 
   verify_java8
   require_command curl
@@ -560,6 +563,21 @@ start_server() {
   tail -80 "$LOG_FILE" >&2 || true
   stop_server
   exit 1
+}
+
+restart_server() {
+  if base_image_is_available; then
+    build_runtime
+  else
+    if [[ ! -f "$RUNTIME_JAR" ]]; then
+      echo "Base image is not available locally and no runtime Jar exists; run '$0 build' first" >&2
+      exit 1
+    fi
+    echo "Base image is not available locally; using existing runtime Jar for restart" >&2
+  fi
+
+  stop_server
+  start_server
 }
 
 stop_server() {
@@ -658,9 +676,7 @@ case "$command" in
     ;;
   restart)
     acquire_lifecycle_lock
-    build_runtime
-    stop_server
-    start_server
+    restart_server
     ;;
   windows-proxy)
     configure_windows_port_proxy

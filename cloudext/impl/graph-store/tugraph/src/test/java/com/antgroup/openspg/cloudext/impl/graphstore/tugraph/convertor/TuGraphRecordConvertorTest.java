@@ -31,8 +31,9 @@ class TuGraphRecordConvertorTest {
 
   @Test
   void shouldConvertVerticesToBuiltInUpsertJsonRows() {
-    List<Map<String, Object>> rows =
-        TuGraphRecordConvertor.toBuiltInUpsertVertexRows(
+    Map<String, Object> params =
+        TuGraphRecordConvertor.toUpsertTuGraphVertices(
+            "Product",
             Arrays.asList(
                 new VertexRecord(
                     "p1",
@@ -41,17 +42,23 @@ class TuGraphRecordConvertorTest {
                         new LPGPropertyRecord("name", "shirt"),
                         new LPGPropertyRecord("stock", 12L)))));
 
+    List<Map<String, Object>> rows =
+        (List<Map<String, Object>>) params.get(TuGraphConstants.KEY_NODES);
     assertEquals(1, rows.size());
+    assertEquals("Product", params.get(TuGraphConstants.KEY_TYPE));
     assertEquals("p1", rows.get(0).get(VertexType.ID));
-    assertEquals("shirt", rows.get(0).get("name"));
-    assertEquals(12L, rows.get(0).get("stock"));
+    Map<String, Object> properties =
+        (Map<String, Object>) rows.get(0).get(TuGraphConstants.KEY_PROPERTIES);
+    assertEquals("shirt", properties.get("name"));
+    assertEquals(12L, properties.get("stock"));
   }
 
   @Test
   void shouldConvertEdgesToCypherPropertyRows() {
     EdgeTypeName edgeType = new EdgeTypeName("Product", "storedIn", "Warehouse");
-    List<Map<String, Object>> rows =
-        TuGraphRecordConvertor.toBuiltInUpsertEdgeRows(
+    Map<String, Object> params =
+        TuGraphRecordConvertor.toUpsertTuGraphEdges(
+            edgeType,
             Arrays.asList(
                 new EdgeRecord(
                     "p1",
@@ -60,11 +67,17 @@ class TuGraphRecordConvertorTest {
                     Arrays.asList(new LPGPropertyRecord("quantity", 7L)),
                     2L)));
 
+    List<Map<String, Object>> rows =
+        (List<Map<String, Object>>) params.get(TuGraphConstants.KEY_EDGES);
     assertEquals(1, rows.size());
+    assertEquals("storedIn", params.get(TuGraphConstants.KEY_TYPE));
     assertEquals("p1", rows.get(0).get(EdgeType.SRC_ID));
     assertEquals("w1", rows.get(0).get(EdgeType.DST_ID));
     assertEquals(2L, rows.get(0).get(EdgeType.VERSION));
-    assertEquals(7L, rows.get(0).get("quantity"));
-    assertEquals("p1|w1|2", rows.get(0).get(TuGraphConstants.TUGRAPH_EDGE_INTERNAL_ID));
+    Map<String, Object> properties =
+        (Map<String, Object>) rows.get(0).get(TuGraphConstants.KEY_PROPERTIES);
+    assertEquals(7L, properties.get("quantity"));
+    assertEquals("p1", properties.get(EdgeType.SRC_ID));
+    assertEquals("w1", properties.get(EdgeType.DST_ID));
   }
 }

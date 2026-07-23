@@ -184,27 +184,33 @@ public class TuGraphStoreClient extends BaseLPGGraphStoreClient {
 
     for (PluginConfig pluginConfig : pluginConfigs) {
       String pluginConfigName = pluginConfig.getName();
-      if (!loadedPluginNames.contains(pluginConfigName)) {
-        InputStream pluginFileStream =
-            getClass().getClassLoader().getResourceAsStream(pluginConfig.getFilePath());
-        Path tempFile = Files.createTempFile("temp", "");
-        Files.copy(pluginFileStream, tempFile, StandardCopyOption.REPLACE_EXISTING);
-
-        boolean loadProcedure =
-            client.loadProcedure(
-                tempFile.toAbsolutePath().toString(),
-                pluginConfig.getType().name(),
-                pluginConfig.getName(),
-                pluginConfig.getCodeType().name(),
-                pluginConfig.getDescription(),
-                pluginConfig.isReadOnly(),
-                pluginConfig.getVersion(),
-                graphName);
-        pluginFileStream.close();
-        Files.deleteIfExists(tempFile);
-        if (!loadProcedure) {
-          throw new RuntimeException("tugraph load plugin failed");
+      if (loadedPluginNames.contains(pluginConfigName)) {
+        try {
+          client.deleteProcedure(pluginConfig.getType().name(), pluginConfigName, graphName);
+        } catch (Exception e) {
+          log.warn("failed to delete existing TuGraph procedure, name={}", pluginConfigName, e);
         }
+      }
+
+      InputStream pluginFileStream =
+          getClass().getClassLoader().getResourceAsStream(pluginConfig.getFilePath());
+      Path tempFile = Files.createTempFile("temp", "");
+      Files.copy(pluginFileStream, tempFile, StandardCopyOption.REPLACE_EXISTING);
+
+      boolean loadProcedure =
+          client.loadProcedure(
+              tempFile.toAbsolutePath().toString(),
+              pluginConfig.getType().name(),
+              pluginConfig.getName(),
+              pluginConfig.getCodeType().name(),
+              pluginConfig.getDescription(),
+              pluginConfig.isReadOnly(),
+              pluginConfig.getVersion(),
+              graphName);
+      pluginFileStream.close();
+      Files.deleteIfExists(tempFile);
+      if (!loadProcedure) {
+        throw new RuntimeException("tugraph load plugin failed");
       }
     }
   }
@@ -263,10 +269,10 @@ public class TuGraphStoreClient extends BaseLPGGraphStoreClient {
         .collect(Collectors.toList());
   }
 
-  private void preProcess(CreateEdgeTypeOperation operation) {
+  static void preProcess(CreateEdgeTypeOperation operation) {
     operation.addProperty(
         new LPGProperty(TuGraphConstants.TUGRAPH_EDGE_INTERNAL_ID, BasicTypeEnum.TEXT, false));
-    operation.createIndex(TuGraphConstants.TUGRAPH_EDGE_INTERNAL_ID, true, true);
+    operation.createIndex(TuGraphConstants.TUGRAPH_EDGE_INTERNAL_ID, true, false);
   }
 
   @Override

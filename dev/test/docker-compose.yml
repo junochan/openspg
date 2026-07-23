@@ -19,6 +19,8 @@ services:
     ]
 
   neo4j:
+    profiles:
+      - neo4j
     image: spg-registry.cn-hangzhou.cr.aliyuncs.com/spg/openspg-neo4j:latest
     container_name: release-openspg-neo4j
     ports:
@@ -38,6 +40,25 @@ services:
     volumes:
       - /etc/localtime:/etc/localtime:ro
       - $HOME/dozerdb/logs:/logs
+
+  qdrant:
+    restart: always
+    image: qdrant/qdrant:latest
+    container_name: release-openspg-qdrant
+    ports:
+      - "6333:6333"
+    volumes:
+      - /etc/localtime:/etc/localtime:ro
+
+  tugraph:
+    restart: always
+    image: tugraph/tugraph-runtime-centos7:4.5.1
+    container_name: release-openspg-tugraph
+    ports:
+      - "7070:7070"
+      - "9090:9090"
+    volumes:
+      - /etc/localtime:/etc/localtime:ro
 
   minio:
     image: spg-registry.cn-hangzhou.cr.aliyuncs.com/spg/openspg-minio:latest

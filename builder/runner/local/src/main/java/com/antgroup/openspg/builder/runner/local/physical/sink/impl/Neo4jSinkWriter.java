@@ -242,7 +242,7 @@ public class Neo4jSinkWriter extends BaseSinkWriter<Neo4jSinkNodeConfig> {
           new EdgeRecord(edge.getFrom(), edge.getTo(), edgeTypeName, properties);
       edgeRecords.add(edgeRecord);
       if (operation == RecordAlterOperationEnum.UPSERT) {
-        client.upsertEdge(edge.getLabel(), edgeRecords);
+        client.upsertEdge(edge.getLabel(), edgeRecords, false);
       } else if (operation == RecordAlterOperationEnum.DELETE) {
         client.deleteEdge(edge.getLabel(), edgeRecords);
       }

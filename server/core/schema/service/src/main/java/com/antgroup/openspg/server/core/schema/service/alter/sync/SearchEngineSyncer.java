@@ -16,17 +16,28 @@ package com.antgroup.openspg.server.core.schema.service.alter.sync;
 import com.antgroup.openspg.cloudext.interfaces.searchengine.SearchEngineClient;
 import com.antgroup.openspg.cloudext.interfaces.searchengine.SearchEngineClientDriverManager;
 import com.antgroup.openspg.core.schema.model.SPGSchemaAlterCmd;
-import com.antgroup.openspg.server.common.service.config.AppEnvConfig;
+import com.antgroup.openspg.server.common.model.project.Project;
+import com.antgroup.openspg.server.common.service.config.DefaultValue;
+import com.antgroup.openspg.server.common.service.project.GraphStoreUrlUtils;
+import com.antgroup.openspg.server.common.service.project.ProjectService;
 import org.springframework.beans.factory.annotation.Autowired;
 
 public class SearchEngineSyncer extends BaseSchemaSyncer {
 
-  @Autowired private AppEnvConfig appEnvConfig;
+  @Autowired private ProjectService projectService;
+
+  @Autowired private DefaultValue defaultValue;
 
   @Override
   public void syncSchema(Long projectId, SPGSchemaAlterCmd schemaEditCmd) {
+    Project project = projectService.queryById(projectId);
+    String searchEngineUrl =
+        project == null
+            ? defaultValue.getSearchEngineUrl()
+            : GraphStoreUrlUtils.buildProjectSearchEngineUrl(
+                defaultValue.getSearchEngineUrl(), project.getNamespace());
     SearchEngineClient searchEngineClient =
-        SearchEngineClientDriverManager.getClient(appEnvConfig.getSearchEngineUrl());
+        SearchEngineClientDriverManager.getClient(searchEngineUrl);
     searchEngineClient.alterSchema(schemaEditCmd);
   }
 }

@@ -167,6 +167,11 @@
       </dependency>
       <dependency>
         <groupId>com.antgroup.openspg.cloudext</groupId>
+        <artifactId>cloudext-impl-search-engine-qdrant</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>com.antgroup.openspg.cloudext</groupId>
         <artifactId>cloudext-impl-cache-redis</artifactId>
         <version>${project.version}</version>
       </dependency>

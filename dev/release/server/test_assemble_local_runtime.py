@@ -89,7 +89,8 @@ def write_base_jar(
         if include_manifest:
             archive.writestr("META-INF/MANIFEST.MF", manifest)
         archive.writestr("BOOT-INF/classes/example/OfficialOuter.class", b"outer")
-        archive.writestr("BOOT-INF/classpath.idx", b"official-classpath")
+        classpath = "".join(f'- "{name}"\n' for name in sorted(libraries))
+        archive.writestr("BOOT-INF/classpath.idx", classpath.encode())
         archive.writestr("BOOT-INF/classes/static/legacy/", b"")
         archive.writestr("BOOT-INF/classes/static/legacy/nested/", b"")
         if include_static_index:
@@ -156,14 +157,17 @@ class AssembleLocalRuntimeTest(unittest.TestCase):
     def test_replaces_matching_modules_and_preserves_official_runtime_content(self):
         module = load_module()
         core_coordinate = ("com.example", "core", "1.0")
+        plugin_coordinate = ("com.example", "plugin", "1.0")
         app_coordinate = ("com.example.app", "accounts", "1.0")
         core_name = "BOOT-INF/lib/official-renamed-module.jar"
         official_only_name = "BOOT-INF/lib/official-only-9.0.jar"
         app_one_name = "BOOT-INF/lib/com.antgroup.openspgapp-accounts-1.0.jar"
         app_two_name = "BOOT-INF/lib/com.antgroup.openspgapp-projects-1.0.jar"
+        plugin_name = "BOOT-INF/lib/plugin-1.0.jar"
 
         official_core = make_module_jar(core_coordinate, b"official-core")
         local_core = make_module_jar(core_coordinate, b"local-core")
+        local_plugin = make_module_jar(plugin_coordinate, b"local-plugin")
         official_only = make_module_jar(("third.party", "official-only", "9.0"))
         official_app = make_module_jar(app_coordinate, b"official-app")
         local_app = make_module_jar(app_coordinate, b"local-app-must-not-win")
@@ -175,11 +179,15 @@ class AssembleLocalRuntimeTest(unittest.TestCase):
             root = Path(directory)
             repo = root / "repo"
             core_target = repo / "core" / "target"
+            plugin_target = repo / "plugin" / "target"
             app_target = repo / "app" / "target"
             core_target.mkdir(parents=True)
+            plugin_target.mkdir(parents=True)
             app_target.mkdir(parents=True)
             local_core_path = core_target / "local-build-output.jar"
             local_core_path.write_bytes(local_core)
+            local_plugin_path = plugin_target / "plugin-1.0.jar"
+            local_plugin_path.write_bytes(local_plugin)
             (app_target / "accounts-1.0.jar").write_bytes(local_app)
 
             static_dir = root / "static"
@@ -212,8 +220,13 @@ class AssembleLocalRuntimeTest(unittest.TestCase):
             self.assertEqual(
                 [core_name], [item["entry"] for item in report["replacedModules"]]
             )
+            self.assertEqual(
+                [plugin_name], [item["entry"] for item in report["addedModules"]]
+            )
             self.assertEqual(core_coordinate, tuple(report["replacedModules"][0]["coordinate"]))
             self.assertEqual(str(local_core_path), report["replacedModules"][0]["localJar"])
+            self.assertEqual(plugin_coordinate, tuple(report["addedModules"][0]["coordinate"]))
+            self.assertEqual(str(local_plugin_path), report["addedModules"][0]["localJar"])
             self.assertEqual(2, report["inventory"]["openspgappModules"])
             self.assertEqual(2, report["inventory"]["staticFiles"])
             self.assertEqual(START_CLASS, report["inventory"]["startClass"])
@@ -223,14 +236,15 @@ class AssembleLocalRuntimeTest(unittest.TestCase):
                 self.assertEqual(
                     b"outer", archive.read("BOOT-INF/classes/example/OfficialOuter.class")
                 )
-                self.assertEqual(
-                    b"official-classpath", archive.read("BOOT-INF/classpath.idx")
-                )
                 self.assertEqual(local_core, archive.read(core_name))
                 self.assertEqual(official_only, archive.read(official_only_name))
                 self.assertEqual(official_app, archive.read(app_one_name))
                 self.assertEqual(official_app_two, archive.read(app_two_name))
+                self.assertEqual(local_plugin, archive.read(plugin_name))
                 self.assertEqual(zipfile.ZIP_STORED, archive.getinfo(core_name).compress_type)
+                self.assertEqual(zipfile.ZIP_STORED, archive.getinfo(plugin_name).compress_type)
+                classpath_index = archive.read("BOOT-INF/classpath.idx").decode()
+                self.assertIn(f'- "{plugin_name}"', classpath_index)
                 self.assertNotIn(
                     "BOOT-INF/classes/static/old-only.js", archive.namelist()
                 )
@@ -413,7 +427,7 @@ class AssembleLocalRuntimeTest(unittest.TestCase):
                     repo, base, static_dir, output, expected_app_modules=1
                 )
 
-    def test_rejects_runtime_when_only_some_local_modules_match(self):
+    def test_adds_local_modules_missing_from_the_official_runtime(self):
         module = load_module()
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -424,10 +438,43 @@ class AssembleLocalRuntimeTest(unittest.TestCase):
                 make_module_jar(("com.example", "unmatched", "1.0"))
             )
 
-            with self.assertRaisesRegex(RuntimeError, "local modules.*official runtime"):
-                module.assemble_local_runtime(
-                    repo, base, static_dir, output, expected_app_modules=1
+            report = module.assemble_local_runtime(
+                repo, base, static_dir, output, expected_app_modules=1
+            )
+
+            self.assertEqual(
+                ["BOOT-INF/lib/unmatched-1.0.jar"],
+                [item["entry"] for item in report["addedModules"]],
+            )
+            with zipfile.ZipFile(output) as archive:
+                self.assertIn("BOOT-INF/lib/unmatched-1.0.jar", archive.namelist())
+                self.assertIn(
+                    '- "BOOT-INF/lib/unmatched-1.0.jar"',
+                    archive.read("BOOT-INF/classpath.idx").decode(),
                 )
+
+    def test_drops_known_conflicting_runtime_libraries(self):
+        module = load_module()
+        dropped_name = "BOOT-INF/lib/asm-3.1.jar"
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            repo, base, static_dir, output = self.make_minimal_fixture(root)
+            libraries = self.base_libraries()
+            libraries[dropped_name] = make_module_jar(("asm", "asm", "3.1"), b"old-asm")
+            write_base_jar(base, libraries)
+
+            report = module.assemble_local_runtime(
+                repo,
+                base,
+                static_dir,
+                output,
+                expected_app_modules=1,
+            )
+
+            with zipfile.ZipFile(output) as archive:
+                self.assertNotIn(dropped_name, archive.namelist())
+                self.assertNotIn(dropped_name, archive.read("BOOT-INF/classpath.idx").decode())
+            self.assertIn(dropped_name, report["droppedLibraries"])
 
     def test_verification_failure_preserves_output_and_removes_temporary_jar(self):
         module = load_module()

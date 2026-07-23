@@ -1727,14 +1727,14 @@ cloudext.searchengine.url=qdrant://release-openspg-qdrant:6333?scheme=http&colle
 Add this service to `dev/release/docker-compose.yml`, `dev/release/docker-compose-west.yml`, and `dev/test/docker-compose.yml`:
 
 ```yaml
-  qdrant:
-    restart: always
-    image: qdrant/qdrant:latest
-    container_name: release-openspg-qdrant
-    ports:
-      - "6333:6333"
-    volumes:
-      - /etc/localtime:/etc/localtime:ro
+qdrant:
+  restart: always
+  image: qdrant/qdrant:latest
+  container_name: release-openspg-qdrant
+  ports:
+    - "6333:6333"
+  volumes:
+    - /etc/localtime:/etc/localtime:ro
 ```
 
 Update server `depends_on` to include `qdrant`.
@@ -1833,3 +1833,4 @@ If no fixes were needed, do not create an empty commit.
 - Scope check: This remains one backend replacement project with two coordinated backend layers; no independent UI or API redesign is included.
 - Placeholder scan: The only conditional step is TuGraph compose image provisioning because the repo must provide or approve the image name before it can be written safely.
 - Type consistency: The plan consistently uses `SearchEngineClient`, `IdxRecord`, `IdxSchemaAlterCmd`, `SearchRequest`, `QdrantConfig`, and Forest clients under the Qdrant module.
+

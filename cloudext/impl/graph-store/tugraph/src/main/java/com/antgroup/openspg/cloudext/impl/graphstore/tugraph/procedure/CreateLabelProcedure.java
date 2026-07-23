@@ -116,7 +116,10 @@ public class CreateLabelProcedure extends BaseTuGraphProcedure {
           String.format(
               ", ['%s',%s,%s]",
               lpgProperty.getName(),
-              TuGraphSchemaConvertor.toTuGraphDataType(lpgProperty.getType()).getLowercaseForm(),
+              "'"
+                  + TuGraphSchemaConvertor.toTuGraphDataType(lpgProperty.getType())
+                      .getLowercaseForm()
+                  + "'",
               lpgProperty.isOptional()));
     }
     return fieldSpecBuilder.toString();

@@ -16,6 +16,8 @@ package com.antgroup.openspg.server.biz.common.impl;
 import com.alibaba.fastjson.JSON;
 import com.alibaba.fastjson.JSONObject;
 import com.antgroup.openspg.cloudext.impl.graphstore.neo4j.Neo4jConstants;
+import com.antgroup.openspg.cloudext.impl.graphstore.tugraph.TuGraphConstants;
+import com.antgroup.openspg.cloudext.impl.graphstore.tugraph.util.TuGraphAdminUtils;
 import com.antgroup.openspg.common.constants.BuilderConstant;
 import com.antgroup.openspg.common.constants.SpgAppConstant;
 import com.antgroup.openspg.common.util.StringUtils;
@@ -72,6 +74,10 @@ import org.springframework.web.util.UriComponentsBuilder;
 public class ProjectManagerImpl implements ProjectManager {
 
   private static final String NEO4J_GRAPH_STORE = "neo4j";
+  private static final String TUGRAPH_GRAPH_STORE = "tugraph";
+  private static final String ACCESS_ID = "accessId";
+  private static final String ACCESS_KEY = "accessKey";
+  private static final String TIMEOUT = "timeout";
 
   @Autowired private ProjectRepository projectRepository;
   @Autowired private ProjectService projectService;
@@ -284,35 +290,38 @@ public class ProjectManagerImpl implements ProjectManager {
 
   public void deleteDatabase(Project project) {
     JSONObject config = JSON.parseObject(project.getConfig());
-    UriComponents uriComponents =
-        UriComponentsBuilder.fromUriString(defaultValue.getGraphStoreUrl()).build();
-    String database = uriComponents.getQueryParams().getFirst(Neo4jConstants.DATABASE);
-    String host =
-        String.format(
-            "%s://%s:%s",
-            uriComponents.getScheme(), uriComponents.getHost(), uriComponents.getPort());
-    String user = uriComponents.getQueryParams().getFirst(Neo4jConstants.USER);
-    String password = uriComponents.getQueryParams().getFirst(Neo4jConstants.PASSWORD);
     JSONObject graphStore = config.getJSONObject(CommonConstants.GRAPH_STORE);
     if (graphStore == null) {
       return;
     }
-    if (graphStore.containsKey(Neo4jConstants.URI)) {
-      host = graphStore.getString(Neo4jConstants.URI);
-      uriComponents = UriComponentsBuilder.fromUriString(host).build();
-    }
+    String projectGraphStoreUrl = getProjectGraphStoreUrl(project);
+    UriComponents uriComponents = UriComponentsBuilder.fromUriString(projectGraphStoreUrl).build();
+    String database = uriComponents.getQueryParams().getFirst(Neo4jConstants.DATABASE);
+    String host = getGraphStoreHost(uriComponents);
+    String user = uriComponents.getQueryParams().getFirst(Neo4jConstants.USER);
+    String password = uriComponents.getQueryParams().getFirst(Neo4jConstants.PASSWORD);
     if (!NEO4J_GRAPH_STORE.equalsIgnoreCase(uriComponents.getScheme())) {
+      if (TUGRAPH_GRAPH_STORE.equalsIgnoreCase(uriComponents.getScheme())) {
+        TuGraphAdminUtils.dropGraphIfPresent(projectGraphStoreUrl);
+      }
       return;
-    }
-    if (graphStore.containsKey(Neo4jConstants.USER)) {
-      user = graphStore.getString(Neo4jConstants.USER);
-    }
-    if (graphStore.containsKey(Neo4jConstants.PASSWORD)) {
-      password = graphStore.getString(Neo4jConstants.PASSWORD);
     }
     String dropDatabase = project.getNamespace().toLowerCase();
     Neo4jAdminUtils driver = new Neo4jAdminUtils(host, user, password, database);
     driver.neo4jGraph.dropDatabase(dropDatabase);
+  }
+
+  String getProjectGraphStoreUrl(Project project) {
+    JSONObject config = JSON.parseObject(project.getConfig());
+    if (config == null) {
+      return defaultValue.getGraphStoreUrl();
+    }
+    JSONObject graphStore = config.getJSONObject(CommonConstants.GRAPH_STORE);
+    if (graphStore == null) {
+      return defaultValue.getGraphStoreUrl();
+    }
+    return GraphStoreUrlUtils.buildProjectGraphStoreUrl(
+        defaultValue.getGraphStoreUrl(), graphStore, project.getNamespace());
   }
 
   public void setGraphStore(String namespace, JSONObject config, boolean createDatabase) {
@@ -334,6 +343,9 @@ public class ProjectManagerImpl implements ProjectManager {
       graphStore.put(Neo4jConstants.URI, host);
     }
     if (!NEO4J_GRAPH_STORE.equalsIgnoreCase(uriComponents.getScheme())) {
+      if (TUGRAPH_GRAPH_STORE.equalsIgnoreCase(uriComponents.getScheme())) {
+        setTuGraphStore(namespace, graphStore, createDatabase);
+      }
       return;
     }
     if (graphStore.containsKey(Neo4jConstants.USER)) {
@@ -353,6 +365,34 @@ public class ProjectManagerImpl implements ProjectManager {
       String projectDatabase = namespace.toLowerCase();
       driver.neo4jGraph.createDatabase(projectDatabase);
     }
+  }
+
+  private void setTuGraphStore(String namespace, JSONObject graphStore, boolean createDatabase) {
+    String projectGraphStoreUrl =
+        GraphStoreUrlUtils.buildProjectGraphStoreUrl(
+            defaultValue.getGraphStoreUrl(), graphStore, namespace);
+    UriComponents uriComponents = UriComponentsBuilder.fromUriString(projectGraphStoreUrl).build();
+    graphStore.put(Neo4jConstants.URI, getGraphStoreHost(uriComponents));
+    copyGraphStoreQueryParam(uriComponents, graphStore, ACCESS_ID);
+    copyGraphStoreQueryParam(uriComponents, graphStore, ACCESS_KEY);
+    copyGraphStoreQueryParam(uriComponents, graphStore, TuGraphConstants.GRAPH_NAME);
+    copyGraphStoreQueryParam(uriComponents, graphStore, TIMEOUT);
+    if (createDatabase) {
+      TuGraphAdminUtils.createGraphIfAbsent(projectGraphStoreUrl);
+    }
+  }
+
+  private static void copyGraphStoreQueryParam(
+      UriComponents uriComponents, JSONObject graphStore, String key) {
+    String value = uriComponents.getQueryParams().getFirst(key);
+    if (StringUtils.isNotBlank(value)) {
+      graphStore.put(key, value);
+    }
+  }
+
+  private static String getGraphStoreHost(UriComponents uriComponents) {
+    return String.format(
+        "%s://%s:%s", uriComponents.getScheme(), uriComponents.getHost(), uriComponents.getPort());
   }
 
   public void createSchema(Long projectId) {
@@ -395,11 +435,6 @@ public class ProjectManagerImpl implements ProjectManager {
     Project project = projectService.queryById(projectId);
     if (project == null) {
       return defaultValue.getSearchEngineUrl();
-    }
-    String graphStoreUrl = getGraphStoreUrl(projectId);
-    UriComponents graphStoreUri = UriComponentsBuilder.fromUriString(graphStoreUrl).build();
-    if (NEO4J_GRAPH_STORE.equalsIgnoreCase(graphStoreUri.getScheme())) {
-      return graphStoreUrl;
     }
     return GraphStoreUrlUtils.buildProjectSearchEngineUrl(
         defaultValue.getSearchEngineUrl(), project.getNamespace());
