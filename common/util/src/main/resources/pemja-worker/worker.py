@@ -17,6 +17,7 @@ import json
 import os
 import sys
 import threading
+import time
 import traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -150,12 +151,37 @@ class WorkerHandler(BaseHTTPRequestHandler):
             )
 
 
+def _parent_is_alive(parent_pid):
+    if parent_pid <= 0:
+        return True
+    try:
+        os.kill(parent_pid, 0)
+        return True
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+
+
+def _watch_parent(server, parent_pid):
+    if parent_pid <= 0:
+        return
+    while True:
+        time.sleep(1.0)
+        if not _parent_is_alive(parent_pid):
+            print("parent process %s exited; stopping python worker" % parent_pid, flush=True)
+            server.shutdown()
+            return
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, required=True)
+    parser.add_argument("--parent-pid", type=int, default=-1)
     args = parser.parse_args()
     server = ThreadingHTTPServer((args.host, args.port), WorkerHandler)
+    threading.Thread(target=_watch_parent, args=(server, args.parent_pid), daemon=True).start()
     print("python worker listening on %s:%s" % (args.host, args.port), flush=True)
     server.serve_forever()
 

@@ -23,6 +23,7 @@ DEFAULT_STATIC_RELATIVE = Path(
     "server/arks/sofaboot/src/main/resources/static"
 )
 EXCLUDED_CLASSIFIERS = ("executable", "sources", "javadoc", "tests")
+EXCLUDED_DISCOVERY_DIRS = (".git", ".worktrees")
 SIGNATURE_EXTENSIONS = (".sf", ".rsa", ".dsa", ".ec")
 DEFAULT_DROPPED_LIBRARIES = frozenset(
     (
@@ -97,12 +98,20 @@ def _has_excluded_classifier(path):
     )
 
 
+def _is_in_excluded_discovery_dir(repo_root, path):
+    try:
+        parts = path.relative_to(repo_root).parts
+    except ValueError:
+        return False
+    return any(part in EXCLUDED_DISCOVERY_DIRS for part in parts)
+
+
 def discover_local_modules(repo_root):
     """Map Maven coordinates to regular module Jars below **/target/*.jar."""
     repo_root = Path(repo_root)
     modules = {}
     for path in sorted(repo_root.glob("**/target/*.jar")):
-        if _has_excluded_classifier(path):
+        if _has_excluded_classifier(path) or _is_in_excluded_discovery_dir(repo_root, path):
             continue
         try:
             with zipfile.ZipFile(path) as archive:

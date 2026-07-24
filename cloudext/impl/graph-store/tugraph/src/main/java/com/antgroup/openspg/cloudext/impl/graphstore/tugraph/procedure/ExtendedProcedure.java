@@ -60,7 +60,11 @@ public class ExtendedProcedure extends BaseTuGraphProcedure {
         EXTENDED_PROCEDURE_CYPHER_TEMPLATE,
         pluginType.name().toLowerCase(),
         pluginName,
-        paramsJsonString);
+        escapeCypherStringLiteral(paramsJsonString));
+  }
+
+  private static String escapeCypherStringLiteral(String value) {
+    return value == null ? null : value.replace("\\", "\\\\").replace("'", "\\'");
   }
 
   @Override

@@ -325,13 +325,12 @@ configure_windows_port_proxy() {
 }
 
 ensure_base_jar() {
-  local image_id cached_image_id
-  image_id=$(resolve_base_image_id)
-  cached_image_id=$(read_marker "$BASE_IMAGE_ID_FILE")
-  if [[ -f "$BASE_JAR" && "$cached_image_id" == "$image_id" ]]; then
+  if [[ -f "$BASE_JAR" ]]; then
     return
   fi
 
+  local image_id
+  image_id=$(resolve_base_image_id)
   mkdir -p "$(dirname "$BASE_JAR")"
   local container="openspg-local-base-$$"
   local temporary="$BASE_JAR.tmp"
@@ -465,15 +464,6 @@ build_runtime() {
     --base-jar "$BASE_JAR" \
     --static-dir "$STATIC_DIR" \
     --output-jar "$RUNTIME_JAR"
-
-  local base_image_id current_image_id
-  base_image_id=$(read_marker "$BASE_IMAGE_ID_FILE")
-  current_image_id=$(resolve_base_image_id)
-  if [[ -z "$base_image_id" || "$base_image_id" != "$current_image_id" ]]; then
-    echo "Base image changed during build; run build again" >&2
-    exit 1
-  fi
-  write_marker "$RUNTIME_IMAGE_ID_FILE" "$current_image_id"
 }
 
 run_server() {

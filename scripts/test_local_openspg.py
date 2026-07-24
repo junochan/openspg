@@ -265,6 +265,75 @@ fi
         self.assertIn("stop_server", restart_body)
         self.assertIn("start_server", restart_body)
 
+    def test_build_reuses_cached_base_jar_without_local_base_image(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            runtime_dir = root / "runtime"
+            base_dir = runtime_dir / "base"
+            base_dir.mkdir(parents=True)
+            (base_dir / "official-openspg-server.jar").write_bytes(b"cached-base")
+
+            fake_bin = root / "bin"
+            fake_bin.mkdir()
+            fake_java = fake_bin / "java"
+            fake_java.write_text(
+                "#!/usr/bin/env bash\nprintf 'java version \"1.8.0_382\"\\n' >&2\n",
+                encoding="utf-8",
+            )
+            fake_java.chmod(0o755)
+            fake_mvn = fake_bin / "mvn"
+            fake_mvn.write_text(
+                """#!/usr/bin/env bash
+set -eu
+if [[ ${1:-} == -version ]]; then
+  printf 'Apache Maven 3.8.8\\nJava version: 1.8.0_382\\n'
+  exit 0
+fi
+printf 'fake mvn package\\n'
+""",
+                encoding="utf-8",
+            )
+            fake_mvn.chmod(0o755)
+            fake_python3 = fake_bin / "python3"
+            fake_python3.write_text(
+                """#!/usr/bin/env bash
+set -eu
+while [[ $# -gt 0 ]]; do
+  if [[ $1 == --output-jar ]]; then
+    shift
+    mkdir -p "$(dirname "$1")"
+    printf 'assembled\\n' >"$1"
+    exit 0
+  fi
+  shift
+done
+exit 2
+""",
+                encoding="utf-8",
+            )
+            fake_python3.chmod(0o755)
+            fake_docker = fake_bin / "docker"
+            fake_docker.write_text(
+                "#!/usr/bin/env bash\nprintf 'docker should not be called\\n' >&2\nexit 9\n",
+                encoding="utf-8",
+            )
+            fake_docker.chmod(0o755)
+
+            result = self.run_script_with_runtime(
+                "build",
+                runtime_dir,
+                {"PATH": f"{fake_bin}:{os.environ['PATH']}"},
+            )
+
+            self.assertEqual(0, result.returncode, result.stdout)
+            self.assertEqual(
+                b"cached-base",
+                (base_dir / "official-openspg-server.jar").read_bytes(),
+            )
+            self.assertEqual(
+                "assembled\n",
+                (runtime_dir / "openspg-server.jar").read_text(),
+            )
 
     def test_default_spring_config_can_be_created_for_local_docker_services(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -385,37 +454,31 @@ fi
                 hosts_file.read_text(encoding="utf-8"),
             )
 
-    def test_base_jar_cache_is_invalidated_when_image_id_changes(self):
+    def test_existing_base_jar_is_reused_without_local_base_image(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             runtime_dir = root / "runtime"
-            fake_bin = self.write_fake_docker(root)
-            fake_base = root / "fake-base.jar"
+            base_jar = runtime_dir / "base" / "official-openspg-server.jar"
+            base_jar.parent.mkdir(parents=True)
+            base_jar.write_bytes(b"cached-base")
+
+            fake_bin = root / "bin"
+            fake_bin.mkdir()
+            fake_docker = fake_bin / "docker"
+            fake_docker.write_text(
+                "#!/usr/bin/env bash\nprintf 'docker should not be called\\n' >&2\nexit 9\n",
+                encoding="utf-8",
+            )
+            fake_docker.chmod(0o755)
             env = {
                 "PATH": f"{fake_bin}:{os.environ['PATH']}",
                 "OPENSPG_BASE_IMAGE": "example.invalid/openspg:test",
-                "FAKE_BASE_JAR": str(fake_base),
-                "FAKE_IMAGE_ID": "sha256:image-one",
             }
-            fake_base.write_bytes(b"base-one")
 
-            first = self.run_script_with_runtime("_ensure_base_jar", runtime_dir, env)
+            result = self.run_script_with_runtime("_ensure_base_jar", runtime_dir, env)
 
-            self.assertEqual(0, first.returncode, first.stdout)
-            base_jar = runtime_dir / "base" / "official-openspg-server.jar"
-            image_id_file = (
-                runtime_dir / "base" / "official-openspg-server.image-id"
-            )
-            self.assertEqual(b"base-one", base_jar.read_bytes())
-            self.assertEqual("sha256:image-one\n", image_id_file.read_text())
-
-            fake_base.write_bytes(b"base-two")
-            env["FAKE_IMAGE_ID"] = "sha256:image-two"
-            second = self.run_script_with_runtime("_ensure_base_jar", runtime_dir, env)
-
-            self.assertEqual(0, second.returncode, second.stdout)
-            self.assertEqual(b"base-two", base_jar.read_bytes())
-            self.assertEqual("sha256:image-two\n", image_id_file.read_text())
+            self.assertEqual(0, result.returncode, result.stdout)
+            self.assertEqual(b"cached-base", base_jar.read_bytes())
 
     def test_runtime_image_alignment_rejects_mixed_artifacts(self):
         with tempfile.TemporaryDirectory() as directory:

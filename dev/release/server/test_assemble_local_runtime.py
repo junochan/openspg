@@ -133,6 +133,11 @@ class AssembleLocalRuntimeTest(unittest.TestCase):
             outside_target.write_bytes(
                 make_module_jar(("com.example", "ignored-outside-target", "1.2.3"))
             )
+            worktree_target = repo / ".worktrees" / "other" / "module" / "target"
+            worktree_target.mkdir(parents=True)
+            (worktree_target / "core-1.2.3.jar").write_bytes(
+                make_module_jar(coordinate, b"worktree-core")
+            )
 
             self.assertEqual({coordinate}, module.read_maven_coordinates(regular))
             self.assertEqual({coordinate: regular}, module.discover_local_modules(repo))

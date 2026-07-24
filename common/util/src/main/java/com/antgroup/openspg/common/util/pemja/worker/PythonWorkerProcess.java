@@ -57,6 +57,8 @@ class PythonWorkerProcess {
       command.add(properties.getHost());
       command.add("--port");
       command.add(String.valueOf(port));
+      command.add("--parent-pid");
+      command.add(String.valueOf(currentProcessId()));
 
       ProcessBuilder builder = new ProcessBuilder(command);
       builder.redirectErrorStream(true);
@@ -116,6 +118,19 @@ class PythonWorkerProcess {
             StringUtils.isBlank(existing)
                 ? normalized
                 : normalized + File.pathSeparator + existing);
+  }
+
+  private static long currentProcessId() {
+    String runtimeName = java.lang.management.ManagementFactory.getRuntimeMXBean().getName();
+    int separator = runtimeName.indexOf('@');
+    if (separator > 0) {
+      try {
+        return Long.parseLong(runtimeName.substring(0, separator));
+      } catch (NumberFormatException e) {
+        log.warn("Failed to parse current JVM pid from {}", runtimeName, e);
+      }
+    }
+    return -1L;
   }
 
   private static void waitUntilReady(
