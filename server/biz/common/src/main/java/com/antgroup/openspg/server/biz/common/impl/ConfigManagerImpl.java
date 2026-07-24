@@ -24,6 +24,7 @@ import com.antgroup.openspg.server.api.facade.dto.common.request.ConfigRequest;
 import com.antgroup.openspg.server.biz.common.ConfigManager;
 import com.antgroup.openspg.server.common.model.config.Config;
 import com.antgroup.openspg.server.common.service.config.ConfigRepository;
+import com.antgroup.openspg.server.common.service.config.DefaultValue;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Set;
@@ -33,17 +34,34 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
+import org.springframework.web.util.UriComponents;
+import org.springframework.web.util.UriComponentsBuilder;
 
 @Service
 public class ConfigManagerImpl implements ConfigManager {
 
   private static final Logger LOGGER = LoggerFactory.getLogger(ConfigManagerImpl.class);
+  private static final String CONFIG_TITLE = "configTitle";
+  private static final String TITLE = "title";
+  private static final String ENAME = "ename";
+  private static final String DEFAULT_VALUE = "defaultValue";
+  private static final String URI = "uri";
+  private static final String USER = "user";
+  private static final String PASSWORD = "password";
+  private static final String DATABASE = "database";
+  private static final String ACCESS_ID = "accessId";
+  private static final String ACCESS_KEY = "accessKey";
+  private static final String GRAPH_NAME = "graphName";
+  private static final String TIMEOUT = "timeout";
 
   @Autowired private ConfigRepository configRepository;
+  @Autowired private DefaultValue defaultValue;
 
   @Override
   public Config query(String configId, String version) {
-    return configRepository.query(configId, version);
+    Config config = configRepository.query(configId, version);
+    fillKagEnvGraphStoreDefaults(configId, config);
+    return config;
   }
 
   @Override
@@ -410,5 +428,85 @@ public class ConfigManagerImpl implements ConfigManager {
     config.setVersion(request.getVersion());
     config.setConfig(request.getConfig());
     return config;
+  }
+
+  private void fillKagEnvGraphStoreDefaults(String configId, Config config) {
+    if (!StringUtils.equals(SpgAppConstant.KAG_ENV, configId)
+        || config == null
+        || defaultValue == null
+        || StringUtils.isBlank(defaultValue.getGraphStoreUrl())
+        || !(config.getConfig() instanceof JSONObject)) {
+      return;
+    }
+    JSONObject configJson = (JSONObject) config.getConfig();
+    JSONObject configTitle = configJson.getJSONObject(CONFIG_TITLE);
+    if (configTitle == null) {
+      return;
+    }
+    JSONObject graphStore = configTitle.getJSONObject(SpgAppConstant.GRAPH_STORE);
+    if (graphStore == null) {
+      return;
+    }
+    JSONArray title = graphStore.getJSONArray(TITLE);
+    if (CollectionUtils.isEmpty(title)) {
+      return;
+    }
+    Map<String, String> graphStoreDefaults =
+        parseGraphStoreDefaults(defaultValue.getGraphStoreUrl());
+    for (int i = 0; i < title.size(); i++) {
+      JSONObject item = title.getJSONObject(i);
+      if (item == null) {
+        continue;
+      }
+      String name = item.getString(ENAME);
+      String value = graphStoreDefaults.get(name);
+      if (StringUtils.isNotBlank(value)) {
+        item.put(DEFAULT_VALUE, value);
+      }
+    }
+  }
+
+  private Map<String, String> parseGraphStoreDefaults(String graphStoreUrl) {
+    Map<String, String> values = new HashMap<>();
+    UriComponents uriComponents = UriComponentsBuilder.fromUriString(graphStoreUrl).build();
+    values.put(URI, buildGraphStoreUri(uriComponents));
+    putIfNotBlank(values, USER, firstQueryParam(uriComponents, USER, ACCESS_ID));
+    putIfNotBlank(values, PASSWORD, firstQueryParam(uriComponents, PASSWORD, ACCESS_KEY));
+    putIfNotBlank(values, DATABASE, firstQueryParam(uriComponents, DATABASE, GRAPH_NAME));
+    putIfNotBlank(values, ACCESS_ID, firstQueryParam(uriComponents, ACCESS_ID, USER));
+    putIfNotBlank(values, ACCESS_KEY, firstQueryParam(uriComponents, ACCESS_KEY, PASSWORD));
+    putIfNotBlank(values, GRAPH_NAME, firstQueryParam(uriComponents, GRAPH_NAME, DATABASE));
+    putIfNotBlank(values, TIMEOUT, firstQueryParam(uriComponents, TIMEOUT));
+    return values;
+  }
+
+  private static String buildGraphStoreUri(UriComponents uriComponents) {
+    UriComponentsBuilder builder =
+        UriComponentsBuilder.newInstance()
+            .scheme(uriComponents.getScheme())
+            .host(uriComponents.getHost());
+    if (uriComponents.getPort() >= 0) {
+      builder.port(uriComponents.getPort());
+    }
+    if (StringUtils.isNotBlank(uriComponents.getPath())) {
+      builder.path(uriComponents.getPath());
+    }
+    return builder.build(false).toUriString();
+  }
+
+  private static String firstQueryParam(UriComponents uriComponents, String... keys) {
+    for (String key : keys) {
+      String value = uriComponents.getQueryParams().getFirst(key);
+      if (StringUtils.isNotBlank(value)) {
+        return value;
+      }
+    }
+    return null;
+  }
+
+  private static void putIfNotBlank(Map<String, String> values, String key, String value) {
+    if (StringUtils.isNotBlank(value)) {
+      values.put(key, value);
+    }
   }
 }
