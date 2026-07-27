@@ -460,7 +460,7 @@ hs_err_pid*
 !/server/lib/spgreasoner-local-0.0.1.jar
 !/lib/*.jar
 /logs/
-/runtime/local-server/
+/runtime/
 /ckpt/
 **/spotless-index-file
 **/pom.xml.versionsBackup

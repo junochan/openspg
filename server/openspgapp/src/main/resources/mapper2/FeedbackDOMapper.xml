@@ -1,0 +1,179 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  ~ Copyright 2023 OpenSPG Authors
+  ~
+  ~ Licensed under the Apache License, Version 2.0 (the "License"); you may not use this file except
+  ~ in compliance with the License. You may obtain a copy of the License at
+  ~
+  ~ http://www.apache.org/licenses/LICENSE-2.0
+  ~
+  ~ Unless required by applicable law or agreed to in writing, software distributed under the License
+  ~ is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express
+  ~ or implied.
+  -->
+
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.antgroup.openspgapp.infra.dao.mapper.FeedbackDOMapper">
+    <resultMap id="BaseResultMap" type="com.antgroup.openspg.server.infra.dao.dataobject.FeedbackDO">
+        <id column="id" jdbcType="BIGINT" property="id" />
+        <result column="gmt_create" jdbcType="TIMESTAMP" property="gmtCreate" />
+        <result column="gmt_modified" jdbcType="TIMESTAMP" property="gmtModified" />
+        <result column="creator" jdbcType="VARCHAR" property="creator" />
+        <result column="modifier" jdbcType="VARCHAR" property="modifier" />
+        <result column="module_type" jdbcType="VARCHAR" property="moduleType" />
+        <result column="one_category" jdbcType="VARCHAR" property="oneCategory" />
+        <result column="two_category" jdbcType="VARCHAR" property="twoCategory" />
+        <result column="three_category" jdbcType="VARCHAR" property="threeCategory" />
+        <result column="four_category" jdbcType="VARCHAR" property="fourCategory" />
+        <result column="five_category" jdbcType="VARCHAR" property="fiveCategory" />
+        <result column="reaction_type" jdbcType="VARCHAR" property="reactionType" />
+        <result column="reason" jdbcType="VARCHAR" property="reason" />
+    </resultMap>
+
+    <sql id="Base_Column_List">
+        id, gmt_create, gmt_modified, creator, modifier, module_type, one_category, two_category, three_category,
+        four_category, five_category, reaction_type, reason
+    </sql>
+
+    <insert id="insert" parameterType="com.antgroup.openspg.server.infra.dao.dataobject.FeedbackDO">
+        <selectKey keyProperty="id" order="AFTER" resultType="java.lang.Long">
+            SELECT LAST_INSERT_ID()
+        </selectKey>
+        insert into kg_feedback (gmt_create, gmt_modified,
+        creator, modifier, module_type,
+        one_category, two_category, three_category,
+        four_category, five_category, reaction_type, reason
+        )
+        values (CURRENT_TIMESTAMP, CURRENT_TIMESTAMP,
+        #{creator,jdbcType=VARCHAR}, #{modifier,jdbcType=VARCHAR}, #{moduleType,jdbcType=VARCHAR},
+        #{oneCategory,jdbcType=VARCHAR}, #{twoCategory,jdbcType=VARCHAR}, #{threeCategory,jdbcType=VARCHAR},
+        #{fourCategory,jdbcType=VARCHAR}, #{fiveCategory,jdbcType=VARCHAR}, #{reactionType,jdbcType=VARCHAR}, #{reason,jdbcType=VARCHAR}
+        )
+    </insert>
+
+    <delete id="deleteById" parameterType="java.lang.Long">
+        delete from kg_feedback where id = #{id,jdbcType=BIGINT}
+    </delete>
+
+    <update id="update" parameterType="com.antgroup.openspg.server.infra.dao.dataobject.FeedbackDO">
+        UPDATE kg_feedback
+        <set>
+            gmt_modified = CURRENT_TIMESTAMP,
+            <if test="modifier != null">
+                modifier = #{modifier,jdbcType=VARCHAR},
+            </if>
+            <if test="moduleType != null">
+                module_type = #{moduleType,jdbcType=VARCHAR},
+            </if>
+            <if test="oneCategory != null">
+                one_category = #{oneCategory,jdbcType=VARCHAR},
+            </if>
+            <if test="twoCategory != null">
+                two_category = #{twoCategory,jdbcType=VARCHAR},
+            </if>
+            <if test="threeCategory != null">
+                three_category = #{threeCategory,jdbcType=VARCHAR},
+            </if>
+            <if test="fourCategory != null">
+                four_category = #{fourCategory,jdbcType=VARCHAR}
+            </if>
+            <if test="fiveCategory != null">
+                five_category = #{fiveCategory,jdbcType=VARCHAR}
+            </if>
+            <if test="reactionType != null">
+                reaction_type = #{reactionType,jdbcType=VARCHAR}
+            </if>
+            <if test="reason != null">
+                reason = #{reason,jdbcType=VARCHAR}
+            </if>
+        </set>
+        where id = #{id,jdbcType=BIGINT}
+    </update>
+
+    <select id="getById" resultMap="BaseResultMap" parameterType="java.lang.Long">
+        select
+        <include refid="Base_Column_List"/>
+        from kg_feedback
+        where id = #{id,jdbcType=BIGINT}
+    </select>
+
+    <sql id="Query_Where_Sql">
+        <if test="id != null">
+            and id = #{id,jdbcType=BIGINT}
+        </if>
+        <if test="moduleType != null">
+            and module_type = #{moduleType,jdbcType=VARCHAR}
+        </if>
+        <if test="oneCategory != null">
+            and one_category = #{oneCategory,jdbcType=VARCHAR}
+        </if>
+        <if test="twoCategory != null">
+            and two_category = #{twoCategory,jdbcType=BIGINT}
+        </if>
+        <if test="threeCategory != null">
+            and three_category = #{threeCategory,jdbcType=VARCHAR}
+        </if>
+        <if test="fourCategory != null">
+            and four_category = #{fourCategory,jdbcType=VARCHAR}
+        </if>
+        <if test="fiveCategory != null">
+            and five_category = #{fiveCategory,jdbcType=VARCHAR}
+        </if>
+    </sql>
+
+    <select id="query" parameterType="com.antgroup.openspg.server.common.model.feedback.FeedbackQuery" resultMap="BaseResultMap" useCache="false">
+        select
+        <include refid="Base_Column_List"/>
+        from kg_feedback
+        <trim prefix="where" prefixOverrides="and">
+            <include refid="Query_Where_Sql"/>
+        </trim>
+        <choose>
+            <when test="sort != null">
+                order by ${@com.antgroup.openspg.common.util.StringUtils@humpToLine(sort)}
+                <choose> <when test="order == 'desc'">  desc </when> <otherwise>  asc  </otherwise> </choose>
+            </when>
+            <otherwise>
+                order by id desc
+            </otherwise>
+        </choose>
+    </select>
+
+    <select id="getByThreeCategory" resultMap="BaseResultMap">
+        select
+        <include refid="Base_Column_List"/>
+        from kg_feedback
+        where module_type = #{moduleType,jdbcType=VARCHAR}
+        AND three_category = #{threeCategory,jdbcType=VARCHAR}
+        ORDER BY gmt_create DESC LIMIT 1
+    </select>
+
+    <select id="countQAReactionType" resultType="com.antgroup.openspg.server.common.model.feedback.FeedbackStatistics">
+        SELECT
+        one_category oneCategory, COUNT(`reaction_type`='UP' OR NULL) upNum, COUNT(`reaction_type`='DOWN' OR NULL) downNum
+        FROM kg_feedback
+        WHERE
+        module_type = 'QA'
+        AND one_category IN
+        <foreach collection="appIdList" item="appId" open="(" separator="," close=")">
+            #{appId,jdbcType=BIGINT}
+        </foreach>
+        AND DATE(gmt_create) = DATE(#{date,jdbcType=TIMESTAMP})
+        GROUP BY one_category
+    </select>
+
+    <select id="queryQAMaxGmtCreateByThreeCategory" resultMap="BaseResultMap">
+        SELECT
+            three_category,max(gmt_create) gmt_create
+        FROM kg_feedback
+        WHERE
+            module_type = 'QA'
+        AND
+        three_category IN
+        <foreach collection="taskIds" item="taskId" open="(" separator="," close=")">
+            #{taskId,jdbcType=BIGINT}
+        </foreach>
+        GROUP BY three_category
+    </select>
+
+</mapper>

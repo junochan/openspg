@@ -133,10 +133,11 @@ public class PythonWorkerClient {
     if (!response.getBooleanValue("success")) {
       throw new PythonWorkerException(
           String.format(
-              "Python worker error %s: %s%n%s",
+              "Python worker error %s: %s%n%s%nstdout:%n%s",
               response.getString("errorType"),
               response.getString("message"),
-              response.getString("traceback")));
+              response.getString("traceback"),
+              response.getString("stdout")));
     }
     return response.get("result");
   }

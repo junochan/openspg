@@ -607,6 +607,10 @@
             <includes>
               <include>**/*.md</include>
             </includes>
+            <excludes>
+              <exclude>runtime/**</exclude>
+              <exclude>.venv/**</exclude>
+            </excludes>
             <flexmark/>
           </markdown>
           <pom>
@@ -628,6 +632,10 @@
               <include>**/*.yaml</include>
               <include>**/*.yml</include>
             </includes>
+            <excludes>
+              <exclude>runtime/**</exclude>
+              <exclude>.venv/**</exclude>
+            </excludes>
           </yaml>
         </configuration>
         <executions>

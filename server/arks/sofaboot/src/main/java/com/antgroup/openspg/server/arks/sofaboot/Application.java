@@ -27,7 +27,7 @@ import org.springframework.scheduling.annotation.EnableScheduling;
 @Slf4j
 @Configuration
 @SpringBootApplication
-@ComponentScan(basePackages = "com.antgroup.openspg")
+@ComponentScan(basePackages = {"com.antgroup.openspg", "com.antgroup.openspgapp"})
 @ImportResource({"classpath*:spring/*.xml"})
 @PropertySource(value = "classpath:config/application-default.properties")
 @EnableScheduling

@@ -26,6 +26,7 @@ class PythonWorkerPool implements WorkerInvoker {
   private final PythonWorkerProperties properties;
   private final List<PythonWorkerProcess> processes = new ArrayList<>();
   private final BlockingQueue<PythonWorkerClient> clients;
+  private int nextWorkerIndex;
   private volatile boolean started;
 
   PythonWorkerPool(PythonWorkerProperties properties) {
@@ -38,7 +39,11 @@ class PythonWorkerPool implements WorkerInvoker {
     ensureStarted(config);
     PythonWorkerClient client = null;
     try {
-      client = clients.take();
+      client = clients.poll();
+      if (client == null) {
+        startAdditionalWorkerIfPossible(config);
+        client = clients.take();
+      }
       return client.invoke(config, input);
     } catch (InterruptedException e) {
       Thread.currentThread().interrupt();
@@ -59,12 +64,7 @@ class PythonWorkerPool implements WorkerInvoker {
         return;
       }
       try {
-        for (int i = 0; i < properties.normalizedSize(); i++) {
-          int port = properties.getBasePort() + i;
-          PythonWorkerProcess process = PythonWorkerProcess.start(properties, config, port);
-          processes.add(process);
-          clients.offer(process.getClient());
-        }
+        startWorker(config);
         started = true;
         log.info("Started {} Python workers", processes.size());
       } catch (RuntimeException e) {
@@ -74,6 +74,22 @@ class PythonWorkerPool implements WorkerInvoker {
     }
   }
 
+  private void startAdditionalWorkerIfPossible(PemjaConfig config) {
+    synchronized (this) {
+      if (clients.isEmpty() && processes.size() < properties.normalizedSize()) {
+        startWorker(config);
+        log.info("Started {} Python workers", processes.size());
+      }
+    }
+  }
+
+  private void startWorker(PemjaConfig config) {
+    int port = properties.getBasePort() + nextWorkerIndex++;
+    PythonWorkerProcess process = PythonWorkerProcess.start(properties, config, port);
+    processes.add(process);
+    clients.offer(process.getClient());
+  }
+
   @Override
   public synchronized void shutdown() {
     clients.clear();
@@ -81,6 +97,7 @@ class PythonWorkerPool implements WorkerInvoker {
       process.shutdown();
     }
     processes.clear();
+    nextWorkerIndex = 0;
     started = false;
   }
 }

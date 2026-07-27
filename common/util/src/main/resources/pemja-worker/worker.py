@@ -12,7 +12,10 @@
 # or implied.
 
 import argparse
+import contextlib
+import ctypes
 import importlib
+import io
 import json
 import os
 import sys
@@ -129,16 +132,19 @@ class WorkerHandler(BaseHTTPRequestHandler):
         if self.path != "/invoke":
             _json_response(self, 404, {"success": False, "message": "not found"})
             return
+        captured_stdout = io.StringIO()
         try:
             request = _read_json(self)
             with _invoke_lock:
-                _extend_python_path(request.get("pythonPaths"))
-                _init_project(request)
-                instance = _instance_for(request)
-                method = getattr(instance, request["method"])
-                result = method(*(request.get("args") or []))
+                with contextlib.redirect_stdout(captured_stdout):
+                    _extend_python_path(request.get("pythonPaths"))
+                    _init_project(request)
+                    instance = _instance_for(request)
+                    method = getattr(instance, request["method"])
+                    result = method(*(request.get("args") or []))
             _json_response(self, 200, {"success": True, "result": _normalize(result)})
         except Exception as exc:
+            stdout_tail = captured_stdout.getvalue()[-4000:]
             _json_response(
                 self,
                 200,
@@ -147,6 +153,7 @@ class WorkerHandler(BaseHTTPRequestHandler):
                     "errorType": exc.__class__.__name__,
                     "message": str(exc),
                     "traceback": traceback.format_exc(),
+                    "stdout": stdout_tail,
                 },
             )
 
@@ -154,6 +161,17 @@ class WorkerHandler(BaseHTTPRequestHandler):
 def _parent_is_alive(parent_pid):
     if parent_pid <= 0:
         return True
+    if os.name == "nt":
+        synchronize = 0x00100000
+        wait_timeout = 0x00000102
+        kernel32 = ctypes.windll.kernel32
+        handle = kernel32.OpenProcess(synchronize, False, int(parent_pid))
+        if not handle:
+            return False
+        try:
+            return kernel32.WaitForSingleObject(handle, 0) == wait_timeout
+        finally:
+            kernel32.CloseHandle(handle)
     try:
         os.kill(parent_pid, 0)
         return True

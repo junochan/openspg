@@ -38,6 +38,7 @@
     <module>api/facade</module>
     <module>api/http-client</module>
     <module>api/http-server</module>
+    <module>openspgapp</module>
     <module>arks/sofaboot</module>
     <module>biz/common</module>
     <module>biz/schema</module>
@@ -88,6 +89,11 @@
       <dependency>
         <groupId>com.antgroup.openspg.server</groupId>
         <artifactId>arks-sofaboot</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>com.antgroup.openspg.server</groupId>
+        <artifactId>openspgapp</artifactId>
         <version>${project.version}</version>
       </dependency>
       <dependency>

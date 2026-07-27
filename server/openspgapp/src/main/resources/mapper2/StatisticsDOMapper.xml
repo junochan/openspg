@@ -1,0 +1,148 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  ~ Copyright 2023 OpenSPG Authors
+  ~
+  ~ Licensed under the Apache License, Version 2.0 (the "License"); you may not use this file except
+  ~ in compliance with the License. You may obtain a copy of the License at
+  ~
+  ~ http://www.apache.org/licenses/LICENSE-2.0
+  ~
+  ~ Unless required by applicable law or agreed to in writing, software distributed under the License
+  ~ is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express
+  ~ or implied.
+  -->
+
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.antgroup.openspgapp.infra.dao.mapper.StatisticsDOMapper">
+    <resultMap id="BaseResultMap" type="com.antgroup.openspg.server.infra.dao.dataobject.StatisticsDO">
+        <id column="id" jdbcType="BIGINT" property="id" />
+        <result column="gmt_create" jdbcType="TIMESTAMP" property="gmtCreate" />
+        <result column="gmt_modified" jdbcType="TIMESTAMP" property="gmtModified" />
+        <result column="creator" jdbcType="VARCHAR" property="creator" />
+        <result column="modifier" jdbcType="VARCHAR" property="modifier" />
+        <result column="resource_tag" jdbcType="VARCHAR" property="resourceTag" />
+        <result column="resource_id" jdbcType="VARCHAR" property="resourceId" />
+        <result column="statistics_type" jdbcType="VARCHAR" property="statisticsType" />
+        <result column="statistics_date" jdbcType="VARCHAR" property="statisticsDate" />
+        <result column="num" jdbcType="BIGINT" property="num" />
+    </resultMap>
+
+    <sql id="Base_Column_List">
+        id, gmt_create, gmt_modified, creator, modifier, resource_tag, resource_id, statistics_type, statistics_date, num
+    </sql>
+
+    <insert id="insert" parameterType="com.antgroup.openspg.server.infra.dao.dataobject.StatisticsDO">
+        <selectKey keyProperty="id" order="AFTER" resultType="java.lang.Long">
+            SELECT LAST_INSERT_ID()
+        </selectKey>
+        insert into kg_statistics (gmt_create, gmt_modified,
+        creator, modifier, resource_tag, resource_id,
+        statistics_type, statistics_date, num
+        )
+        values (CURRENT_TIMESTAMP, CURRENT_TIMESTAMP,
+        #{creator,jdbcType=VARCHAR}, #{modifier,jdbcType=VARCHAR}, #{resourceTag,jdbcType=VARCHAR},
+        #{resourceId,jdbcType=VARCHAR}, #{statisticsType,jdbcType=VARCHAR}, #{statisticsDate,jdbcType=VARCHAR}, #{num,jdbcType=BIGINT}
+        )
+    </insert>
+
+    <delete id="deleteById" parameterType="java.lang.Long">
+        delete from kg_statistics where id = #{id,jdbcType=BIGINT}
+    </delete>
+
+    <update id="update" parameterType="com.antgroup.openspg.server.infra.dao.dataobject.StatisticsDO">
+        UPDATE kg_statistics
+        <set>
+            gmt_modified = CURRENT_TIMESTAMP,
+            <if test="modifier != null">
+                modifier = #{modifier,jdbcType=VARCHAR},
+            </if>
+            <if test="resourceTag != null">
+                resource_tag = #{resourceTag,jdbcType=VARCHAR},
+            </if>
+            <if test="resourceId != null">
+                resource_id = #{resourceId,jdbcType=VARCHAR},
+            </if>
+            <if test="statisticsType != null">
+                statistics_type = #{statisticsType,jdbcType=VARCHAR},
+            </if>
+            <if test="statisticsDate != null">
+                statistics_date = #{statisticsDate,jdbcType=VARCHAR},
+            </if>
+            <if test="num != null">
+                num = #{num,jdbcType=BIGINT}
+            </if>
+        </set>
+        where id = #{id,jdbcType=BIGINT}
+    </update>
+
+    <select id="getById" resultMap="BaseResultMap" parameterType="java.lang.Long">
+        select
+        <include refid="Base_Column_List"/>
+        from kg_statistics
+        where id = #{id,jdbcType=BIGINT}
+    </select>
+
+    <sql id="Query_Where_Sql">
+        <if test="id != null">
+            and id = #{id,jdbcType=BIGINT}
+        </if>
+        <if test="resourceTag != null">
+            and resource_tag = #{resourceTag,jdbcType=VARCHAR}
+        </if>
+        <if test="resourceId != null">
+            and resource_id = #{resourceId,jdbcType=VARCHAR}
+        </if>
+        <if test="statisticsType != null">
+            and statistics_type = #{statisticsType,jdbcType=BIGINT}
+        </if>
+        <if test="statisticsDate != null">
+            and statistics_date = #{statisticsDate,jdbcType=VARCHAR}
+        </if>
+        <if test="num != null">
+            and num = #{num,jdbcType=BIGINT}
+        </if>
+        <if test="startTime != null and endTime != null">
+            and statistics_date between #{startTime,jdbcType=VARCHAR} AND #{endTime,jdbcType=VARCHAR}
+        </if>
+    </sql>
+
+    <select id="query" parameterType="com.antgroup.openspg.server.common.model.statistics.StatisticsQuery" resultMap="BaseResultMap" useCache="false">
+        select
+        <include refid="Base_Column_List"/>
+        from kg_statistics
+        <trim prefix="where" prefixOverrides="and">
+            <include refid="Query_Where_Sql"/>
+        </trim>
+        <choose>
+            <when test="sort != null">
+                order by ${@com.antgroup.openspg.common.util.StringUtils@humpToLine(sort)}
+                <choose> <when test="order == 'desc'">  desc </when> <otherwise>  asc  </otherwise> </choose>
+            </when>
+            <otherwise>
+                order by id desc
+            </otherwise>
+        </choose>
+    </select>
+
+    <select id="queryMonth" parameterType="com.antgroup.openspg.server.common.model.statistics.StatisticsQuery" resultMap="BaseResultMap" useCache="false">
+        SELECT
+        resource_tag, resource_id, statistics_type, DATE_FORMAT(statistics_date,'%Y-%m') statistics_date, SUM(num) num
+        FROM kg_statistics
+        <trim prefix="where" prefixOverrides="and">
+            <include refid="Query_Where_Sql"/>
+        </trim>
+        GROUP BY resource_tag, resource_id, statistics_type,DATE_FORMAT(statistics_date,'%Y-%m')
+    </select>
+
+    <insert id="batchInsert">
+        insert into kg_statistics (gmt_create, gmt_modified, creator,
+        modifier, resource_tag, resource_id,
+        statistics_type, statistics_date, num)
+        values
+        <foreach collection ="records" item="item" separator =",">
+            (#{item.gmtCreate,jdbcType=TIMESTAMP},#{item.gmtModified,jdbcType=TIMESTAMP}, #{item.creator,jdbcType=VARCHAR},
+            #{item.modifier,jdbcType=VARCHAR}, #{item.resourceTag,jdbcType=VARCHAR}, #{item.resourceId,jdbcType=VARCHAR},
+            #{item.statisticsType,jdbcType=VARCHAR}, #{item.statisticsDate,jdbcType=VARCHAR}, #{item.num,jdbcType=BIGINT})
+        </foreach>
+    </insert>
+</mapper>

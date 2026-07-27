@@ -35,6 +35,10 @@
       <groupId>com.antgroup.openspg.server</groupId>
       <artifactId>infra-dao</artifactId>
     </dependency>
+    <dependency>
+      <groupId>com.antgroup.openspg.server</groupId>
+      <artifactId>openspgapp</artifactId>
+    </dependency>
 
     <!-- sofa -->
     <dependency>
