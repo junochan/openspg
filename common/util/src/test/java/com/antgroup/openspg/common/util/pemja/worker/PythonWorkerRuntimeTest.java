@@ -13,6 +13,7 @@
 
 package com.antgroup.openspg.common.util.pemja.worker;
 
+import com.antgroup.openspg.common.util.pemja.PemjaUtils;
 import com.antgroup.openspg.common.util.pemja.PythonInvokeMethod;
 import com.antgroup.openspg.common.util.pemja.model.PemjaConfig;
 import java.io.BufferedReader;
@@ -67,6 +68,39 @@ public class PythonWorkerRuntimeTest {
     Assertions.assertEquals(1, invoker.invocations);
     Assertions.assertEquals("doc-1", invoker.lastInput[0]);
     Assertions.assertEquals("SPGServerBridge", invoker.lastConfig.getClassName());
+  }
+
+  @Test
+  public void pemjaInvokeAsyncUsesConfiguredWorkerInvoker() {
+    PythonWorkerProperties properties = new PythonWorkerProperties();
+    properties.setEnabled(true);
+    properties.setFallbackToPemja(false);
+    RecordingInvoker invoker = new RecordingInvoker(null);
+
+    PythonWorkerRuntime.configure(properties, invoker);
+    PemjaUtils.invokeAsync(config(), "doc-1", "{\"task\":\"reasoner\"}");
+
+    Assertions.assertEquals(1, invoker.invocations);
+    Assertions.assertEquals("doc-1", invoker.lastInput[0]);
+    Assertions.assertEquals("SPGServerBridge", invoker.lastConfig.getClassName());
+  }
+
+  @Test
+  public void pemjaInvokeAsyncPropagatesWorkerFailureWhenFallbackDisabled() {
+    PythonWorkerProperties properties = new PythonWorkerProperties();
+    properties.setEnabled(true);
+    properties.setFallbackToPemja(false);
+    RuntimeException failure = new PythonWorkerException("worker failed");
+    RecordingInvoker invoker = new RecordingInvoker(failure);
+
+    PythonWorkerRuntime.configure(properties, invoker);
+
+    RuntimeException thrown =
+        Assertions.assertThrows(
+            RuntimeException.class,
+            () -> PemjaUtils.invokeAsync(config(), "doc-1", "{\"task\":\"reasoner\"}"));
+    Assertions.assertSame(failure, thrown);
+    Assertions.assertEquals(1, invoker.invocations);
   }
 
   @Test
@@ -201,6 +235,9 @@ public class PythonWorkerRuntimeTest {
       invocations++;
       lastConfig = config;
       lastInput = input;
+      if (result instanceof RuntimeException) {
+        throw (RuntimeException) result;
+      }
       return result;
     }
 

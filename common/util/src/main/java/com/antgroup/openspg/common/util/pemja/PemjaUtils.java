@@ -134,6 +134,17 @@ public class PemjaUtils {
         config.getClassName(),
         config.getMethod(),
         config.getProjectId());
+    if (PythonWorkerRuntime.isEnabled()) {
+      try {
+        PythonWorkerRuntime.invoke(config, input);
+        return;
+      } catch (RuntimeException e) {
+        if (!PythonWorkerRuntime.isFallbackToPemja()) {
+          throw e;
+        }
+        log.warn("Python worker async invoke failed, fallback to Pemja", e);
+      }
+    }
     Long start = System.currentTimeMillis();
     invokeMethod(config, uniqueKey, input);
     log.info(

@@ -7,6 +7,8 @@ import com.antgroup.openspg.common.util.enums.ModelTypeEnum;
 import com.antgroup.openspg.common.util.pemja.PemjaUtils;
 import com.antgroup.openspg.common.util.pemja.PythonInvokeMethod;
 import com.antgroup.openspg.common.util.pemja.model.PemjaConfig;
+import com.antgroup.openspg.common.util.pemja.worker.PythonWorkerException;
+import com.antgroup.openspg.server.common.model.exception.IllegalParamsException;
 import com.antgroup.openspg.server.common.service.config.DefaultValue;
 import com.google.common.collect.Maps;
 import java.util.HashMap;
@@ -26,19 +28,24 @@ public class Utils {
 
   public static String checkVectorizer(DefaultValue reasonerValue, JSONObject config) {
     if (config != null && config.containsKey("vectorizer")) {
-      JSONObject vectorizerConfig = config.getJSONObject("vectorizer");
-      PemjaConfig pemjaConfig =
-          new PemjaConfig(
-              reasonerValue.getPythonExec(),
-              reasonerValue.getPythonPaths(),
-              reasonerValue.getPythonEnv(),
-              reasonerValue.getSchemaUrlHost(),
-              null,
-              PythonInvokeMethod.BRIDGE_VECTORIZER_CHECKER,
-              Maps.newHashMap());
-      Object result =
-          PemjaUtils.invoke(pemjaConfig, new Object[] {JSON.toJSONString(vectorizerConfig)});
-      return result.toString();
+      try {
+        JSONObject vectorizerConfig = config.getJSONObject("vectorizer");
+        PemjaConfig pemjaConfig =
+            new PemjaConfig(
+                reasonerValue.getPythonExec(),
+                reasonerValue.getPythonPaths(),
+                reasonerValue.getPythonEnv(),
+                reasonerValue.getSchemaUrlHost(),
+                null,
+                PythonInvokeMethod.BRIDGE_VECTORIZER_CHECKER,
+                Maps.newHashMap());
+        Object result =
+            PemjaUtils.invoke(pemjaConfig, new Object[] {JSON.toJSONString(vectorizerConfig)});
+        return result.toString();
+      } catch (PythonWorkerException e) {
+        throw new IllegalParamsException(
+            e, "vectorizer config check failed: {}", extractPythonError(e));
+      }
     } else {
       return "";
     }
@@ -46,18 +53,22 @@ public class Utils {
 
   public static String checkLLM(DefaultValue reasonerValue, JSONObject config) {
     if (config != null && config.containsKey("llm")) {
-      JSONObject llm = config.getJSONObject("llm");
-      PemjaConfig pemjaConfig =
-          new PemjaConfig(
-              reasonerValue.getPythonExec(),
-              reasonerValue.getPythonPaths(),
-              reasonerValue.getPythonEnv(),
-              reasonerValue.getSchemaUrlHost(),
-              null,
-              PythonInvokeMethod.BRIDGE_LLM_CHECKER,
-              Maps.newHashMap());
-      Object result = PemjaUtils.invoke(pemjaConfig, new Object[] {llm.toJSONString()});
-      return result.toString();
+      try {
+        JSONObject llm = config.getJSONObject("llm");
+        PemjaConfig pemjaConfig =
+            new PemjaConfig(
+                reasonerValue.getPythonExec(),
+                reasonerValue.getPythonPaths(),
+                reasonerValue.getPythonEnv(),
+                reasonerValue.getSchemaUrlHost(),
+                null,
+                PythonInvokeMethod.BRIDGE_LLM_CHECKER,
+                Maps.newHashMap());
+        Object result = PemjaUtils.invoke(pemjaConfig, new Object[] {llm.toJSONString()});
+        return result.toString();
+      } catch (PythonWorkerException e) {
+        throw new IllegalParamsException(e, "llm config check failed: {}", extractPythonError(e));
+      }
     } else {
       return "";
     }
@@ -65,30 +76,54 @@ public class Utils {
 
   public static String checkModel(DefaultValue reasonerValue, JSONObject config, String modelType) {
     if (config != null && !StringUtils.isBlank(modelType)) {
-      PythonInvokeMethod pythonInvoke;
-      if (StringUtils.equals(ModelTypeEnum.LLM.getCode(), modelType)) {
-        pythonInvoke = PythonInvokeMethod.BRIDGE_LLM_CHECKER;
-      } else {
-        if (!StringUtils.equals(ModelTypeEnum.EMBEDDING.getCode(), modelType)) {
-          return "";
+      try {
+        PythonInvokeMethod pythonInvoke;
+        if (StringUtils.equals(ModelTypeEnum.LLM.getCode(), modelType)) {
+          pythonInvoke = PythonInvokeMethod.BRIDGE_LLM_CHECKER;
+        } else {
+          if (!StringUtils.equals(ModelTypeEnum.EMBEDDING.getCode(), modelType)) {
+            return "";
+          }
+
+          pythonInvoke = PythonInvokeMethod.BRIDGE_VECTORIZER_CHECKER;
         }
 
-        pythonInvoke = PythonInvokeMethod.BRIDGE_VECTORIZER_CHECKER;
+        PemjaConfig pemjaConfig =
+            new PemjaConfig(
+                reasonerValue.getPythonExec(),
+                reasonerValue.getPythonPaths(),
+                reasonerValue.getPythonEnv(),
+                reasonerValue.getSchemaUrlHost(),
+                null,
+                pythonInvoke,
+                Maps.newHashMap());
+        Object result = PemjaUtils.invoke(pemjaConfig, new Object[] {JSON.toJSONString(config)});
+        return result.toString();
+      } catch (PythonWorkerException e) {
+        String configName =
+            StringUtils.equals(ModelTypeEnum.EMBEDDING.getCode(), modelType) ? "vectorizer" : "llm";
+        throw new IllegalParamsException(
+            e, "{} config check failed: {}", configName, extractPythonError(e));
       }
-
-      PemjaConfig pemjaConfig =
-          new PemjaConfig(
-              reasonerValue.getPythonExec(),
-              reasonerValue.getPythonPaths(),
-              reasonerValue.getPythonEnv(),
-              reasonerValue.getSchemaUrlHost(),
-              null,
-              pythonInvoke,
-              Maps.newHashMap());
-      Object result = PemjaUtils.invoke(pemjaConfig, new Object[] {JSON.toJSONString(config)});
-      return result.toString();
     } else {
       return "";
     }
+  }
+
+  private static String extractPythonError(PythonWorkerException e) {
+    String message = e.getMessage();
+    if (StringUtils.isBlank(message)) {
+      return "python worker error";
+    }
+    int stdoutIndex = message.indexOf("\nstdout:");
+    if (stdoutIndex > 0) {
+      message = message.substring(0, stdoutIndex);
+    }
+    String marker = "RuntimeError: ";
+    int markerIndex = message.lastIndexOf(marker);
+    if (markerIndex >= 0) {
+      message = message.substring(markerIndex + marker.length());
+    }
+    return message.trim();
   }
 }

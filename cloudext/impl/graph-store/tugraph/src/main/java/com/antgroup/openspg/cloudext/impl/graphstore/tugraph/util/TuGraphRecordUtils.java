@@ -24,6 +24,7 @@ import com.antgroup.openspg.cloudext.interfaces.graphstore.model.lpg.schema.Edge
 import com.antgroup.tugraph.TuGraphDbRpcClient;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import lgraph.Lgraph;
 import org.apache.commons.collections4.CollectionUtils;
 
@@ -31,6 +32,16 @@ public class TuGraphRecordUtils {
 
   public static void upsertVertexRecords(
       List<VertexRecord> vertexRecords, TuGraphDbRpcClient client, String graphName, Double timeout)
+      throws Exception {
+    upsertVertexRecords(vertexRecords, client, graphName, timeout, null);
+  }
+
+  public static void upsertVertexRecords(
+      List<VertexRecord> vertexRecords,
+      TuGraphDbRpcClient client,
+      String graphName,
+      Double timeout,
+      Set<String> propertyNames)
       throws Exception {
 
     if (CollectionUtils.isEmpty(vertexRecords)) {
@@ -40,7 +51,8 @@ public class TuGraphRecordUtils {
     String vertexTypeName = vertexRecords.get(0).getVertexType();
 
     Map<String, Object> params =
-        TuGraphRecordConvertor.toUpsertTuGraphVertices(vertexTypeName, vertexRecords);
+        TuGraphRecordConvertor.toUpsertTuGraphVertices(
+            vertexTypeName, vertexRecords, propertyNames);
     String cypher =
         ExtendedProcedure.of(
                 Lgraph.PluginRequest.PluginType.CPP, "upsertVertices", JSON.toJSONString(params))
@@ -65,6 +77,16 @@ public class TuGraphRecordUtils {
   public static void upsertEdgeRecords(
       List<EdgeRecord> edgeRecords, TuGraphDbRpcClient client, String graphName, Double timeout)
       throws Exception {
+    upsertEdgeRecords(edgeRecords, client, graphName, timeout, null);
+  }
+
+  public static void upsertEdgeRecords(
+      List<EdgeRecord> edgeRecords,
+      TuGraphDbRpcClient client,
+      String graphName,
+      Double timeout,
+      Set<String> propertyNames)
+      throws Exception {
     if (CollectionUtils.isEmpty(edgeRecords)) {
       return;
     }
@@ -72,7 +94,7 @@ public class TuGraphRecordUtils {
     EdgeTypeName edgeTypeName = edgeRecords.get(0).getEdgeType();
 
     Map<String, Object> params =
-        TuGraphRecordConvertor.toUpsertTuGraphEdges(edgeTypeName, edgeRecords);
+        TuGraphRecordConvertor.toUpsertTuGraphEdges(edgeTypeName, edgeRecords, propertyNames);
     String cypher =
         ExtendedProcedure.of(
                 Lgraph.PluginRequest.PluginType.CPP, "upsertEdges", JSON.toJSONString(params))

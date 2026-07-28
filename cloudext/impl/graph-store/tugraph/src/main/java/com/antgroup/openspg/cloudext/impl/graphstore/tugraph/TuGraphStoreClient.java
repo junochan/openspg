@@ -28,12 +28,15 @@ import com.antgroup.openspg.cloudext.interfaces.graphstore.cmd.BaseLPGRecordQuer
 import com.antgroup.openspg.cloudext.interfaces.graphstore.cmd.PageRankCompete;
 import com.antgroup.openspg.cloudext.interfaces.graphstore.impl.NoChangedIdGenerator;
 import com.antgroup.openspg.cloudext.interfaces.graphstore.model.ComputeResultRow;
+import com.antgroup.openspg.cloudext.interfaces.graphstore.model.lpg.record.BaseLPGRecord;
 import com.antgroup.openspg.cloudext.interfaces.graphstore.model.lpg.record.EdgeRecord;
+import com.antgroup.openspg.cloudext.interfaces.graphstore.model.lpg.record.LPGPropertyRecord;
 import com.antgroup.openspg.cloudext.interfaces.graphstore.model.lpg.record.VertexRecord;
 import com.antgroup.openspg.cloudext.interfaces.graphstore.model.lpg.record.struct.BaseLPGRecordStruct;
 import com.antgroup.openspg.cloudext.interfaces.graphstore.model.lpg.record.struct.LPGRecordStructEnum;
 import com.antgroup.openspg.cloudext.interfaces.graphstore.model.lpg.record.struct.TableLPGRecordStruct;
 import com.antgroup.openspg.cloudext.interfaces.graphstore.model.lpg.schema.EdgeType;
+import com.antgroup.openspg.cloudext.interfaces.graphstore.model.lpg.schema.EdgeTypeName;
 import com.antgroup.openspg.cloudext.interfaces.graphstore.model.lpg.schema.LPGProperty;
 import com.antgroup.openspg.cloudext.interfaces.graphstore.model.lpg.schema.LPGSchema;
 import com.antgroup.openspg.cloudext.interfaces.graphstore.model.lpg.schema.VertexType;
@@ -51,19 +54,25 @@ import com.antgroup.openspg.core.schema.model.type.BasicTypeEnum;
 import com.antgroup.tugraph.TuGraphDbRpcClient;
 import com.google.common.collect.Lists;
 import java.io.InputStream;
+import java.math.BigDecimal;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Properties;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentMap;
 import java.util.stream.Collectors;
 import lgraph.Lgraph;
 import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.collections4.CollectionUtils;
+import org.apache.commons.lang3.StringUtils;
 import org.springframework.web.util.UriComponents;
 import org.springframework.web.util.UriComponentsBuilder;
 
@@ -76,6 +85,8 @@ public class TuGraphStoreClient extends BaseLPGGraphStoreClient {
   @Getter private final LPGInternalIdGenerator internalIdGenerator;
   @Getter private final LPGTypeNameConvertor typeNameConvertor;
   @Getter private final String connUrl;
+  private final ConcurrentMap<String, Set<String>> vertexPropertyNames = new ConcurrentHashMap<>();
+  private final ConcurrentMap<String, Set<String>> edgePropertyNames = new ConcurrentHashMap<>();
 
   private static final String ACCESS_ID = "accessId";
   private static final String ACCESS_KEY = "accessKey";
@@ -231,6 +242,7 @@ public class TuGraphStoreClient extends BaseLPGGraphStoreClient {
     } catch (Exception e) {
       throw new RuntimeException(e);
     }
+    clearPropertyNameCache();
     return true;
   }
 
@@ -252,6 +264,7 @@ public class TuGraphStoreClient extends BaseLPGGraphStoreClient {
     } catch (Exception e) {
       throw new RuntimeException(e);
     }
+    clearPropertyNameCache();
     return true;
   }
 
@@ -284,6 +297,7 @@ public class TuGraphStoreClient extends BaseLPGGraphStoreClient {
     } catch (Exception e) {
       throw new RuntimeException(e);
     }
+    clearPropertyNameCache();
     return true;
   }
 
@@ -296,6 +310,7 @@ public class TuGraphStoreClient extends BaseLPGGraphStoreClient {
     } catch (Exception e) {
       throw new RuntimeException(e);
     }
+    clearPropertyNameCache();
     return true;
   }
 
@@ -307,6 +322,7 @@ public class TuGraphStoreClient extends BaseLPGGraphStoreClient {
     } catch (Exception e) {
       throw new RuntimeException(e);
     }
+    clearPropertyNameCache();
     return true;
   }
 
@@ -318,6 +334,7 @@ public class TuGraphStoreClient extends BaseLPGGraphStoreClient {
     } catch (Exception e) {
       throw new RuntimeException(e);
     }
+    clearPropertyNameCache();
     return true;
   }
 
@@ -330,7 +347,9 @@ public class TuGraphStoreClient extends BaseLPGGraphStoreClient {
   public void upsertVertex(String vertexTypeName, List<VertexRecord> vertexRecords)
       throws Exception {
     TypeNameUtils.convertTypeName(vertexRecords, typeNameConvertor);
-    TuGraphRecordUtils.upsertVertexRecords(vertexRecords, client, graphName, timeout);
+    Set<String> propertyNames = getVertexPropertyNames(vertexRecords);
+    TuGraphRecordUtils.upsertVertexRecords(
+        vertexRecords, client, graphName, timeout, propertyNames);
   }
 
   @Override
@@ -343,7 +362,8 @@ public class TuGraphStoreClient extends BaseLPGGraphStoreClient {
   @Override
   public void upsertEdge(String edgeTypeName, List<EdgeRecord> edgeRecords) throws Exception {
     TypeNameUtils.convertTypeName(edgeRecords, typeNameConvertor);
-    TuGraphRecordUtils.upsertEdgeRecords(edgeRecords, client, graphName, timeout);
+    Set<String> propertyNames = getEdgePropertyNames(edgeRecords);
+    TuGraphRecordUtils.upsertEdgeRecords(edgeRecords, client, graphName, timeout, propertyNames);
   }
 
   @Override
@@ -366,5 +386,146 @@ public class TuGraphStoreClient extends BaseLPGGraphStoreClient {
   @Override
   public List<ComputeResultRow> runPageRank(PageRankCompete compete) {
     throw new RuntimeException("page rank is not supported by tugraph driver yet.");
+  }
+
+  private synchronized Set<String> getVertexPropertyNames(List<VertexRecord> vertexRecords)
+      throws Exception {
+    if (CollectionUtils.isEmpty(vertexRecords)) {
+      return Collections.emptySet();
+    }
+    String vertexTypeName = vertexRecords.get(0).getVertexType();
+    Set<String> propertyNames = this.vertexPropertyNames.get(vertexTypeName);
+    if (propertyNames == null) {
+      VertexType vertexType =
+          TuGraphSchemaUtils.getVertexSchemaByLabel(vertexTypeName, client, graphName, timeout);
+      if (vertexType == null || vertexType.getProperties() == null) {
+        return Collections.emptySet();
+      }
+      propertyNames = new HashSet<>(vertexType.getProperties().keySet());
+      this.vertexPropertyNames.put(vertexTypeName, propertyNames);
+    }
+
+    Map<String, Object> missingProperties = collectMissingProperties(vertexRecords, propertyNames);
+    if (!missingProperties.isEmpty()) {
+      AlterVertexTypeOperation operation = new AlterVertexTypeOperation(vertexTypeName);
+      missingProperties.forEach(
+          (name, value) -> operation.addProperty(new LPGProperty(name, inferBasicType(value))));
+      TuGraphSchemaUtils.alterLabelAddFields(client, graphName, operation, timeout);
+      propertyNames.addAll(missingProperties.keySet());
+    }
+    return propertyNames;
+  }
+
+  private synchronized Set<String> getEdgePropertyNames(List<EdgeRecord> edgeRecords)
+      throws Exception {
+    if (CollectionUtils.isEmpty(edgeRecords)) {
+      return Collections.emptySet();
+    }
+    String edgeTypeName = edgeRecords.get(0).getEdgeType().getEdgeLabel();
+    Set<String> propertyNames = this.edgePropertyNames.get(edgeTypeName);
+    if (propertyNames == null) {
+      EdgeType edgeType = getEdgeSchemaByLabel(edgeTypeName);
+      if (edgeType == null || edgeType.getProperties() == null) {
+        propertyNames = createMissingEdgeType(edgeRecords);
+        this.edgePropertyNames.put(edgeTypeName, propertyNames);
+        return propertyNames;
+      }
+      propertyNames = new HashSet<>(edgeType.getProperties().keySet());
+      this.edgePropertyNames.put(edgeTypeName, propertyNames);
+    }
+
+    Map<String, Object> missingProperties = collectMissingProperties(edgeRecords, propertyNames);
+    if (!missingProperties.isEmpty()) {
+      AlterEdgeTypeOperation operation =
+          new AlterEdgeTypeOperation(edgeRecords.get(0).getEdgeType());
+      missingProperties.forEach(
+          (name, value) -> operation.addProperty(new LPGProperty(name, inferBasicType(value))));
+      TuGraphSchemaUtils.alterLabelAddFields(client, graphName, operation, timeout);
+      propertyNames.addAll(missingProperties.keySet());
+    }
+    return propertyNames;
+  }
+
+  private EdgeType getEdgeSchemaByLabel(String edgeTypeName) throws Exception {
+    try {
+      return TuGraphSchemaUtils.getEdgeSchemaByLabel(edgeTypeName, client, graphName, timeout);
+    } catch (Exception e) {
+      if (isEdgeLabelNotExist(edgeTypeName, e)) {
+        return null;
+      }
+      throw e;
+    }
+  }
+
+  private Set<String> createMissingEdgeType(List<EdgeRecord> edgeRecords) throws Exception {
+    EdgeTypeName edgeTypeName = edgeRecords.get(0).getEdgeType();
+    CreateEdgeTypeOperation operation = new CreateEdgeTypeOperation(edgeTypeName);
+    operation.addProperty(new LPGProperty(EdgeType.SRC_ID, BasicTypeEnum.TEXT, false));
+    operation.addProperty(new LPGProperty(EdgeType.DST_ID, BasicTypeEnum.TEXT, false));
+    operation.addProperty(new LPGProperty(EdgeType.VERSION, BasicTypeEnum.LONG, false));
+
+    Set<String> propertyNames = new HashSet<>();
+    propertyNames.add(EdgeType.SRC_ID);
+    propertyNames.add(EdgeType.DST_ID);
+    propertyNames.add(EdgeType.VERSION);
+    collectMissingProperties(edgeRecords, propertyNames)
+        .forEach(
+            (name, value) -> {
+              operation.addProperty(new LPGProperty(name, inferBasicType(value)));
+              propertyNames.add(name);
+            });
+
+    preProcess(operation);
+    propertyNames.add(TuGraphConstants.TUGRAPH_EDGE_INTERNAL_ID);
+    TuGraphSchemaUtils.createLabel(client, graphName, operation, timeout);
+    TuGraphSchemaUtils.addEdgeIndexes(
+        client,
+        graphName,
+        TuGraphSchemaUtils.getLabelName(operation),
+        getCreateIndexOperations(operation),
+        timeout);
+    return propertyNames;
+  }
+
+  private Map<String, Object> collectMissingProperties(
+      List<? extends BaseLPGRecord> records, Set<String> propertyNames) {
+    return records.stream()
+        .filter(Objects::nonNull)
+        .flatMap(record -> record.getProperties().stream())
+        .filter(property -> property.getValue() != null)
+        .filter(property -> !TuGraphRecordConvertor.isVectorField(property.getName()))
+        .filter(property -> !propertyNames.contains(property.getName()))
+        .collect(
+            Collectors.toMap(
+                LPGPropertyRecord::getName,
+                LPGPropertyRecord::getValue,
+                (existing, ignored) -> existing));
+  }
+
+  private BasicTypeEnum inferBasicType(Object value) {
+    if (value instanceof Float || value instanceof Double || value instanceof BigDecimal) {
+      return BasicTypeEnum.DOUBLE;
+    }
+    if (value instanceof Number) {
+      return BasicTypeEnum.LONG;
+    }
+    return BasicTypeEnum.TEXT;
+  }
+
+  private boolean isEdgeLabelNotExist(String edgeTypeName, Throwable throwable) {
+    while (throwable != null) {
+      String message = throwable.getMessage();
+      if (StringUtils.contains(message, "edge label " + edgeTypeName + " does not exist")
+          || StringUtils.contains(message, "Label [" + edgeTypeName + "] does not exist")) {
+        return true;
+      }
+      throwable = throwable.getCause();
+    }
+    return false;
+  }
+
+  private void clearPropertyNameCache() {
+    vertexPropertyNames.clear();
+    edgePropertyNames.clear();
   }
 }

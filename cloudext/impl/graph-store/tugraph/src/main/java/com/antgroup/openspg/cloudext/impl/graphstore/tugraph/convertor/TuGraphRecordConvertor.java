@@ -39,6 +39,8 @@ import org.apache.commons.collections4.MapUtils;
 
 public class TuGraphRecordConvertor {
 
+  private static final String VECTOR_SUFFIX = "_vector";
+
   public static TableLPGRecordStruct toTable(
       String gqlResult, LPGTypeNameConvertor typeNameConvertor) {
     JSONArray queryResults = JSON.parseArray(gqlResult);
@@ -155,6 +157,11 @@ public class TuGraphRecordConvertor {
 
   public static Map<String, Object> toUpsertTuGraphVertices(
       String vertexType, List<VertexRecord> vertexRecords) {
+    return toUpsertTuGraphVertices(vertexType, vertexRecords, null);
+  }
+
+  public static Map<String, Object> toUpsertTuGraphVertices(
+      String vertexType, List<VertexRecord> vertexRecords, Set<String> propertyNames) {
     if (CollectionUtils.isEmpty(vertexRecords)) {
       return Collections.emptyMap();
     }
@@ -170,7 +177,9 @@ public class TuGraphRecordConvertor {
                 vertexRecord -> {
                   Map<String, Object> node = new HashMap<>();
                   node.put(VertexType.ID, vertexRecord.getId());
-                  node.put(TuGraphConstants.KEY_PROPERTIES, vertexRecord.toPropertyMap());
+                  node.put(
+                      TuGraphConstants.KEY_PROPERTIES,
+                      withoutUnsupportedProperties(vertexRecord.toPropertyMap(), propertyNames));
                   return node;
                 })
             .collect(Collectors.toList());
@@ -180,6 +189,11 @@ public class TuGraphRecordConvertor {
 
   public static Map<String, Object> toUpsertTuGraphEdges(
       EdgeTypeName edgeType, List<EdgeRecord> edgeRecords) {
+    return toUpsertTuGraphEdges(edgeType, edgeRecords, null);
+  }
+
+  public static Map<String, Object> toUpsertTuGraphEdges(
+      EdgeTypeName edgeType, List<EdgeRecord> edgeRecords, Set<String> propertyNames) {
     if (CollectionUtils.isEmpty(edgeRecords)) {
       return Collections.emptyMap();
     }
@@ -203,7 +217,8 @@ public class TuGraphRecordConvertor {
                   edgeJson.put(VertexType.ID, -1);
 
                   // 这里需要将srcId与dstId作为属性存在边上
-                  Map<String, Object> edgeProperties = edgeRecord.toPropertyMap();
+                  Map<String, Object> edgeProperties =
+                      withoutUnsupportedProperties(edgeRecord.toPropertyMap(), propertyNames);
                   edgeProperties.put(EdgeType.SRC_ID, edgeRecord.getSrcId());
                   edgeProperties.put(EdgeType.DST_ID, edgeRecord.getDstId());
                   edgeProperties.put(EdgeType.VERSION, edgeRecord.getVersion());
@@ -213,5 +228,22 @@ public class TuGraphRecordConvertor {
             .collect(Collectors.toList());
     params.put(TuGraphConstants.KEY_EDGES, edgeRecordList);
     return params;
+  }
+
+  private static Map<String, Object> withoutUnsupportedProperties(
+      Map<String, Object> properties, Set<String> propertyNames) {
+    if (MapUtils.isEmpty(properties)) {
+      return properties;
+    }
+    return properties.entrySet().stream()
+        .filter(
+            entry ->
+                !isVectorField(entry.getKey())
+                    && (propertyNames == null || propertyNames.contains(entry.getKey())))
+        .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
+  }
+
+  public static boolean isVectorField(String fieldName) {
+    return fieldName != null && fieldName.startsWith("_") && fieldName.endsWith(VECTOR_SUFFIX);
   }
 }

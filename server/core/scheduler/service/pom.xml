@@ -57,6 +57,10 @@
     </dependency>
     <dependency>
       <groupId>com.antgroup.openspg.cloudext</groupId>
+      <artifactId>cloudext-interface-search-engine</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>com.antgroup.openspg.cloudext</groupId>
       <artifactId>cloudext-interface-computing-engine</artifactId>
     </dependency>
     <dependency>

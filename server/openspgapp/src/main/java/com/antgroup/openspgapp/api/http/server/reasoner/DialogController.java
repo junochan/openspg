@@ -169,10 +169,27 @@ public class DialogController extends BaseController {
     JSONObject config = new JSONObject();
     JSONObject chat = new JSONObject();
     Project project = this.projectService.queryById(projectId);
-    JSONObject kb = JSONObject.parseObject(project.getConfig());
+    if (project == null) {
+      throw new IllegalArgumentException("project not found, projectId=" + projectId);
+    }
+    JSONObject kb =
+        StringUtils.isBlank(project.getConfig())
+            ? new JSONObject()
+            : JSONObject.parseObject(project.getConfig());
     List kblist = new ArrayList();
     kb.put("name", project.getName());
     kb.put("id", projectId);
+    kb.put("namespace", project.getNamespace());
+    JSONObject projectConfig = kb.getJSONObject("project");
+    if (projectConfig == null) {
+      projectConfig = new JSONObject();
+    }
+    projectConfig.put("id", projectId);
+    projectConfig.put("namespace", project.getNamespace());
+    if (StringUtils.isNotBlank(this.value.getSchemaUrlHost())) {
+      projectConfig.put("host_addr", this.value.getSchemaUrlHost());
+    }
+    kb.put("project", projectConfig);
     kblist.add(kb);
     config.put("kb", kblist);
     JSONObject prompt = kb.getJSONObject("prompt");

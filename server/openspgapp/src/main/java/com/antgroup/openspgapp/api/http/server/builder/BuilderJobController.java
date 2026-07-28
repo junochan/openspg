@@ -15,6 +15,11 @@ import com.antgroup.openspg.builder.model.record.SubGraphRecord;
 import com.antgroup.openspg.builder.runner.local.physical.sink.impl.Neo4jSinkWriter;
 import com.antgroup.openspg.cloudext.interfaces.objectstorage.ObjectStorageClient;
 import com.antgroup.openspg.cloudext.interfaces.objectstorage.ObjectStorageClientDriverManager;
+import com.antgroup.openspg.cloudext.interfaces.searchengine.SearchEngineClient;
+import com.antgroup.openspg.cloudext.interfaces.searchengine.SearchEngineClientDriverManager;
+import com.antgroup.openspg.cloudext.interfaces.searchengine.cmd.IdxRecordManipulateCmd;
+import com.antgroup.openspg.cloudext.interfaces.searchengine.model.idx.record.IdxRecord;
+import com.antgroup.openspg.cloudext.interfaces.searchengine.model.idx.record.IdxRecordAlterItem;
 import com.antgroup.openspg.common.util.CommonUtils;
 import com.antgroup.openspg.core.schema.model.type.BasicTypeEnum;
 import com.antgroup.openspg.core.schema.model.type.SPGTypeEnum;
@@ -68,6 +73,7 @@ import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.Date;
 import java.util.List;
 import java.util.Map;
@@ -494,10 +500,8 @@ public class BuilderJobController extends BaseController {
             } else {
               BuilderJobStatus status = BuilderJobStatus.valueOf(job.getStatus());
               if (BuilderJobStatus.FINISH.equals(status)) {
-                SubGraph graph = BuilderJobController.this.getSubGraph(job);
-                BuilderJobController.this.writerGraph(
-                    new WriterGraphRequest(
-                        graph, RecordAlterOperationEnum.DELETE.name(), job.getProjectId()));
+                SubGraph graph = BuilderJobController.this.getFullSubGraph(job);
+                BuilderJobController.this.deleteGraphAndSearchIndex(graph, job.getProjectId());
               }
 
               if ("V3".equals(job.getVersion()) && job.getTaskId() != null) {
@@ -530,6 +534,14 @@ public class BuilderJobController extends BaseController {
   }
 
   private SubGraph getSubGraph(BuilderJob job) {
+    return getSubGraph(job, Math.max(this.builderSubgraphBatchMax, 0));
+  }
+
+  private SubGraph getFullSubGraph(BuilderJob job) {
+    return getSubGraph(job, -1);
+  }
+
+  private SubGraph getSubGraph(BuilderJob job, int maxFiles) {
     SubGraph graph = new SubGraph();
     if ("V3".equals(job.getVersion())) {
       SchedulerTaskQuery query = new SchedulerTaskQuery();
@@ -551,7 +563,7 @@ public class BuilderJobController extends BaseController {
                       objectStorageClient.getAllFilesRecursively(
                           this.value.getBuilderBucketName(), schedulerTask.getOutput());
 
-                  int fileLimit = Math.min(files.size(), Math.max(this.builderSubgraphBatchMax, 0));
+                  int fileLimit = maxFiles < 0 ? files.size() : Math.min(files.size(), maxFiles);
                   if (fileLimit < files.size()) {
                     log.info(
                         "builder job subgraph files capped, taskId:{}, total:{}, limit:{}",
@@ -625,10 +637,8 @@ public class BuilderJobController extends BaseController {
             if (job == null) {
               return true;
             } else {
-              SubGraph graph = BuilderJobController.this.getSubGraph(job);
-              BuilderJobController.this.writerGraph(
-                  new WriterGraphRequest(
-                      graph, RecordAlterOperationEnum.DELETE.name(), job.getProjectId()));
+              SubGraph graph = BuilderJobController.this.getFullSubGraph(job);
+              BuilderJobController.this.deleteGraphAndSearchIndex(graph, job.getProjectId());
               BuilderJob taskJob = new BuilderJob();
               taskJob.setId(id);
               taskJob.setStatus(BuilderJobStatus.PENDING.name());
@@ -767,6 +777,58 @@ public class BuilderJobController extends BaseController {
             return true;
           }
         });
+  }
+
+  private void deleteGraphAndSearchIndex(SubGraph graph, Long projectId) {
+    HttpResult<Boolean> result =
+        writerGraph(
+            new WriterGraphRequest(graph, RecordAlterOperationEnum.DELETE.name(), projectId));
+    if (!result.isSuccess()) {
+      throw new RuntimeException("delete graph failed: " + result.getErrorMsg());
+    }
+    deleteSearchIndex(graph, projectId);
+  }
+
+  private void deleteSearchIndex(SubGraph graph, Long projectId) {
+    if (graph == null || graph.getResultNodes() == null || graph.getResultNodes().isEmpty()) {
+      return;
+    }
+    String searchEngineUrl = this.projectManager.getSearchEngineUrl(projectId);
+    if (StringUtils.isBlank(searchEngineUrl)) {
+      return;
+    }
+    SearchEngineClient searchEngineClient =
+        SearchEngineClientDriverManager.getClient(searchEngineUrl);
+    if (searchEngineClient == null) {
+      return;
+    }
+    Project project = this.projectManager.queryById(projectId);
+    String namespace = project == null ? null : project.getNamespace();
+    List<IdxRecordAlterItem> alterItems = Lists.newArrayList();
+    for (Node node : graph.getResultNodes()) {
+      if (node == null
+          || StringUtils.isBlank(node.getId())
+          || StringUtils.isBlank(node.getLabel())) {
+        continue;
+      }
+      String label = labelPrefix(namespace, node.getLabel());
+      alterItems.add(
+          new IdxRecordAlterItem(
+              RecordAlterOperationEnum.DELETE,
+              new IdxRecord(label, label, node.getId(), 0.0D, Collections.emptyMap())));
+    }
+    if (alterItems.isEmpty()) {
+      return;
+    }
+    searchEngineClient.manipulateRecord(new IdxRecordManipulateCmd(alterItems));
+    log.info("delete search index projectId:{}, records:{}", projectId, alterItems.size());
+  }
+
+  private static String labelPrefix(String namespace, String label) {
+    if (label == null || label.contains(".")) {
+      return label;
+    }
+    return StringUtils.isBlank(namespace) ? label : namespace + "." + label;
   }
 
   @RequestMapping(

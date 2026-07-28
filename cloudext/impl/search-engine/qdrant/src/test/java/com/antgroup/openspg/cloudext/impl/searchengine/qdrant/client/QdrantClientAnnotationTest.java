@@ -15,9 +15,16 @@
 package com.antgroup.openspg.cloudext.impl.searchengine.qdrant.client;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 
 import com.antgroup.openspg.cloudext.impl.searchengine.qdrant.QdrantConstants;
+import com.antgroup.openspg.cloudext.impl.searchengine.qdrant.model.QdrantUpsertRequest;
 import com.dtflys.forest.annotation.Headers;
+import com.dtflys.forest.annotation.Post;
+import com.dtflys.forest.annotation.Put;
+import java.lang.reflect.Method;
 import org.junit.jupiter.api.Test;
 
 class QdrantClientAnnotationTest {
@@ -36,5 +43,17 @@ class QdrantClientAnnotationTest {
 
     assertArrayEquals(
         new String[] {"api-key: " + QdrantConstants.FOREST_API_KEY_VAR}, headers.value());
+  }
+
+  @Test
+  void shouldUseQdrantUpsertEndpointVerb() throws Exception {
+    Method upsert =
+        QdrantPointClient.class.getMethod("upsert", String.class, QdrantUpsertRequest.class);
+
+    Put put = upsert.getAnnotation(Put.class);
+
+    assertNotNull(put);
+    assertEquals("/collections/{collectionName}/points?wait=true", put.value());
+    assertFalse(upsert.isAnnotationPresent(Post.class));
   }
 }

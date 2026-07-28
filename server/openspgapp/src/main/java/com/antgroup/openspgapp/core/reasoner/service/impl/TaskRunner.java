@@ -302,7 +302,11 @@ public class TaskRunner {
                 this.task.getSessionId().toString(),
                 this.task.getId(),
                 this.task.getNl(),
-                args.toJSONString()
+                args.toJSONString(),
+                "invoke",
+                true,
+                TaskRunner.reasonerValue.getSchemaUrlHost(),
+                this.task.getAppId().toString()
               });
           this.task.setStatus(com.antgroup.openspgapp.core.reasoner.model.task.StatusEnum.RUNNING);
         } catch (Throwable var8) {

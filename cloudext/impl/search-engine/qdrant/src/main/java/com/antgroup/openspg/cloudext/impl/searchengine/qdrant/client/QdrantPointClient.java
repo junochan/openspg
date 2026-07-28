@@ -25,6 +25,7 @@ import com.dtflys.forest.annotation.Address;
 import com.dtflys.forest.annotation.Headers;
 import com.dtflys.forest.annotation.JSONBody;
 import com.dtflys.forest.annotation.Post;
+import com.dtflys.forest.annotation.Put;
 import com.dtflys.forest.annotation.Var;
 import com.dtflys.forest.http.ForestResponse;
 import java.util.List;
@@ -34,7 +35,7 @@ import java.util.Map;
 @Headers("api-key: " + FOREST_API_KEY_VAR)
 public interface QdrantPointClient {
 
-  @Post("/collections/{collectionName}/points?wait=true")
+  @Put("/collections/{collectionName}/points?wait=true")
   ForestResponse<String> upsert(
       @Var("collectionName") String collectionName, @JSONBody QdrantUpsertRequest request);
 

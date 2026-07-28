@@ -20,12 +20,19 @@ import com.antgroup.openspg.builder.model.record.SubGraphRecord;
 import com.antgroup.openspg.builder.runner.local.physical.sink.impl.Neo4jSinkWriter;
 import com.antgroup.openspg.cloudext.interfaces.objectstorage.ObjectStorageClient;
 import com.antgroup.openspg.cloudext.interfaces.objectstorage.ObjectStorageClientDriverManager;
+import com.antgroup.openspg.cloudext.interfaces.searchengine.SearchEngineClient;
+import com.antgroup.openspg.cloudext.interfaces.searchengine.SearchEngineClientDriverManager;
+import com.antgroup.openspg.cloudext.interfaces.searchengine.cmd.IdxRecordManipulateCmd;
+import com.antgroup.openspg.cloudext.interfaces.searchengine.model.idx.record.IdxRecord;
+import com.antgroup.openspg.cloudext.interfaces.searchengine.model.idx.record.IdxRecordAlterItem;
 import com.antgroup.openspg.common.util.CommonUtils;
 import com.antgroup.openspg.common.util.StringUtils;
 import com.antgroup.openspg.server.common.model.bulider.BuilderJob;
+import com.antgroup.openspg.server.common.model.project.Project;
 import com.antgroup.openspg.server.common.model.scheduler.SchedulerEnum;
 import com.antgroup.openspg.server.common.service.builder.BuilderJobService;
 import com.antgroup.openspg.server.common.service.config.DefaultValue;
+import com.antgroup.openspg.server.common.service.project.GraphStoreUrlUtils;
 import com.antgroup.openspg.server.common.service.project.ProjectService;
 import com.antgroup.openspg.server.core.scheduler.model.service.SchedulerInstance;
 import com.antgroup.openspg.server.core.scheduler.model.service.SchedulerJob;
@@ -37,6 +44,7 @@ import com.antgroup.openspg.server.core.scheduler.service.task.async.AsyncTaskEx
 import com.antgroup.openspg.server.core.scheduler.service.utils.SchedulerUtils;
 import java.util.ArrayList;
 import java.util.Date;
+import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
@@ -219,11 +227,15 @@ public class KagWriterAsyncTask extends AsyncTaskExecuteTemplate {
 
       List<Future<?>> futures = new ArrayList<>();
 
-      RecordAlterOperationEnum action = RecordAlterOperationEnum.UPSERT;
+      RecordAlterOperationEnum operation = RecordAlterOperationEnum.UPSERT;
       if (RecordAlterOperationEnum.DELETE.name().equalsIgnoreCase(this.action)) {
-        action = RecordAlterOperationEnum.DELETE;
+        operation = RecordAlterOperationEnum.DELETE;
       }
+      final RecordAlterOperationEnum action = operation;
       Neo4jSinkWriter writer = getNeo4jSinkWriter(value, projectManager, context, action);
+      SearchEngineClient searchEngineClient = getSearchEngineClient(value, projectManager, context);
+      Project project = projectManager.queryById(context.getInstance().getProjectId());
+      String namespace = project == null ? null : project.getNamespace();
       for (Integer i = 0; i < inputs.size(); i++) {
         final Integer inputIndex = i;
         List<String> files =
@@ -248,6 +260,7 @@ public class KagWriterAsyncTask extends AsyncTaskExecuteTemplate {
                     String indexStr = (fileIndex + 1) + "/" + files.size();
                     addTraceLog("Invoke the write operator. index:%s", indexStr);
                     writer(writer, subGraph, indexStr);
+                    writeSearchIndex(searchEngineClient, subGraph, action, namespace, indexStr);
                     simpleSubGraph(subGraph);
                     SchedulerUtils.getGraphSize(subGraph, nodes, edges);
                     String fileKey =
@@ -301,6 +314,77 @@ public class KagWriterAsyncTask extends AsyncTaskExecuteTemplate {
           "Write operator was invoked successfully index:%s nodes:%s edges:%s",
           indexStr, nodes, edges);
     }
+
+    private void writeSearchIndex(
+        SearchEngineClient searchEngineClient,
+        SubGraphRecord subGraph,
+        RecordAlterOperationEnum action,
+        String namespace,
+        String indexStr) {
+      if (searchEngineClient == null) {
+        return;
+      }
+      List<IdxRecordAlterItem> alterItems = buildIdxAlterItems(subGraph, action, namespace);
+      if (CollectionUtils.isEmpty(alterItems)) {
+        addTraceLog("Search index write skipped index:%s records:0", indexStr);
+        return;
+      }
+      int updated = searchEngineClient.manipulateRecord(new IdxRecordManipulateCmd(alterItems));
+      addTraceLog("Search index write successful index:%s records:%s", indexStr, updated);
+    }
+  }
+
+  static List<IdxRecordAlterItem> buildIdxAlterItems(
+      SubGraphRecord subGraph, RecordAlterOperationEnum action, String namespace) {
+    List<IdxRecordAlterItem> alterItems = new ArrayList<>();
+    if (subGraph == null || CollectionUtils.isEmpty(subGraph.getResultNodes())) {
+      return alterItems;
+    }
+    subGraph
+        .getResultNodes()
+        .forEach(
+            node -> {
+              if (StringUtils.isBlank(node.getId())
+                  || StringUtils.isBlank(node.getName())
+                  || StringUtils.isBlank(node.getLabel())
+                  || !hasVectorField(node.getProperties())) {
+                return;
+              }
+              String label = labelPrefix(namespace, node.getLabel());
+              Map<String, Object> fields = new HashMap<>(node.getProperties());
+              fields.put("id", node.getId());
+              fields.put("name", node.getName());
+              alterItems.add(
+                  new IdxRecordAlterItem(
+                      action, new IdxRecord(label, label, node.getId(), 0.0D, fields)));
+            });
+    return alterItems;
+  }
+
+  private static boolean hasVectorField(Map<String, Object> properties) {
+    if (properties == null || properties.isEmpty()) {
+      return false;
+    }
+    return properties.keySet().stream().anyMatch(key -> key != null && key.endsWith("_vector"));
+  }
+
+  private static String labelPrefix(String namespace, String label) {
+    if (label == null || label.contains(".")) {
+      return label;
+    }
+    return StringUtils.isBlank(namespace) ? label : namespace + "." + label;
+  }
+
+  private static SearchEngineClient getSearchEngineClient(
+      DefaultValue value, ProjectService projectManager, TaskExecuteContext context) {
+    Project project = projectManager.queryById(context.getInstance().getProjectId());
+    String searchEngineUrl =
+        GraphStoreUrlUtils.buildProjectSearchEngineUrl(
+            value.getSearchEngineUrl(), project == null ? null : project.getNamespace());
+    if (StringUtils.isBlank(searchEngineUrl)) {
+      return null;
+    }
+    return SearchEngineClientDriverManager.getClient(searchEngineUrl);
   }
 
   private static Neo4jSinkWriter getNeo4jSinkWriter(
