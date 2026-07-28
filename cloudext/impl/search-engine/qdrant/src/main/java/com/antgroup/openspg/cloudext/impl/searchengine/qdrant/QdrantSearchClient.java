@@ -44,19 +44,28 @@ import com.antgroup.openspg.cloudext.interfaces.searchengine.model.request.Searc
 import com.antgroup.openspg.cloudext.interfaces.searchengine.model.request.query.CustomSearchQuery;
 import com.antgroup.openspg.cloudext.interfaces.searchengine.model.request.query.FullTextSearchQuery;
 import com.antgroup.openspg.cloudext.interfaces.searchengine.model.request.query.VectorSearchQuery;
+import com.antgroup.openspg.common.constants.SpgAppConstant;
 import com.dtflys.forest.config.ForestConfiguration;
 import com.dtflys.forest.http.ForestResponse;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Collectors;
+import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.collections4.CollectionUtils;
 import org.apache.commons.lang3.StringUtils;
 
+@Slf4j
 public class QdrantSearchClient extends BaseIdxSearchEngineClient {
+
+  private static final String MISSING_VECTOR_NAME_ERROR = "Vector with name";
+  private static final String VECTOR_NOT_CONFIGURED_ERROR = "is not configured in this collection";
 
   private final QdrantConfig config;
   private final QdrantCollectionClient collectionClient;
@@ -143,6 +152,13 @@ public class QdrantSearchClient extends BaseIdxSearchEngineClient {
     List<IdxRecord> records = new ArrayList<>();
     for (String collectionName : collectionNames(request)) {
       ForestResponse<String> response = pointClient.search(collectionName, qdrantRequest);
+      if (isMissingVectorNameError(response)) {
+        log.warn(
+            "qdrant vector field not configured, skip collection. collectionName={}, vectorName={}",
+            collectionName,
+            vector.get("name"));
+        continue;
+      }
       ensureSuccess(response, "search qdrant points");
       records.addAll(QdrantResponseConvertor.toIdxRecords(response.getContent()));
     }
@@ -351,9 +367,20 @@ public class QdrantSearchClient extends BaseIdxSearchEngineClient {
     }
   }
 
+  static boolean isMissingVectorNameError(ForestResponse<String> response) {
+    if (response == null || response.isSuccess()) {
+      return false;
+    }
+    String content = response.getContent();
+    return content != null
+        && content.contains(MISSING_VECTOR_NAME_ERROR)
+        && content.contains(VECTOR_NOT_CONFIGURED_ERROR);
+  }
+
   private void ensureCollection(String collectionName, List<IdxRecord> records) {
     ForestResponse<String> existed = collectionClient.getCollection(collectionName);
     if (existed != null && existed.isSuccess()) {
+      ensureExistingCollectionVectors(collectionName, records, existed.getContent());
       return;
     }
 
@@ -366,7 +393,12 @@ public class QdrantSearchClient extends BaseIdxSearchEngineClient {
           "qdrant collection requires vectorDimension or at least one vector field");
     }
 
-    Map<String, QdrantCreateCollectionRequest.VectorConfig> vectors = new HashMap<>();
+    Map<String, QdrantCreateCollectionRequest.VectorConfig> vectors = new LinkedHashMap<>();
+    for (String vectorName : defaultVectorNames()) {
+      vectors.put(
+          vectorName,
+          new QdrantCreateCollectionRequest.VectorConfig(dimension, config.getDistance()));
+    }
     for (IdxRecord record : records) {
       QdrantPoint point = QdrantRecordConvertor.toPoint(record, config.getNamespace());
       for (Map.Entry<String, float[]> entry : point.getVectors().entrySet()) {
@@ -375,11 +407,6 @@ public class QdrantSearchClient extends BaseIdxSearchEngineClient {
             new QdrantCreateCollectionRequest.VectorConfig(
                 entry.getValue().length, config.getDistance()));
       }
-    }
-    if (vectors.isEmpty()) {
-      vectors.put(
-          "default",
-          new QdrantCreateCollectionRequest.VectorConfig(dimension, config.getDistance()));
     }
 
     ForestResponse<String> created =
@@ -398,6 +425,65 @@ public class QdrantSearchClient extends BaseIdxSearchEngineClient {
       }
     }
     return null;
+  }
+
+  private void ensureExistingCollectionVectors(
+      String collectionName, List<IdxRecord> records, String collectionInfo) {
+    Set<String> configuredVectorNames = configuredVectorNames(collectionInfo);
+    if (configuredVectorNames.isEmpty()) {
+      return;
+    }
+
+    Set<String> requiredVectorNames = recordVectorNames(records);
+    requiredVectorNames.removeAll(configuredVectorNames);
+    if (!requiredVectorNames.isEmpty()) {
+      throw new IllegalStateException(
+          "qdrant collection "
+              + collectionName
+              + " is missing vector names "
+              + requiredVectorNames
+              + ", configured vector names "
+              + configuredVectorNames
+              + ". Delete and rebuild this collection so all document vectors can be written.");
+    }
+  }
+
+  static Set<String> configuredVectorNames(String collectionInfo) {
+    Set<String> vectorNames = new HashSet<>();
+    try {
+      JSONObject root = JSONObject.parseObject(collectionInfo);
+      JSONObject result = root == null ? null : root.getJSONObject("result");
+      JSONObject config = result == null ? null : result.getJSONObject("config");
+      JSONObject params = config == null ? null : config.getJSONObject("params");
+      Object vectors = params == null ? null : params.get("vectors");
+      if (vectors instanceof JSONObject) {
+        JSONObject vectorObject = (JSONObject) vectors;
+        if (!vectorObject.containsKey("size")) {
+          vectorNames.addAll(vectorObject.keySet());
+        }
+      }
+    } catch (Exception e) {
+      log.warn("parse qdrant collection vectors failed", e);
+    }
+    return vectorNames;
+  }
+
+  private Set<String> recordVectorNames(List<IdxRecord> records) {
+    Set<String> vectorNames = new HashSet<>();
+    if (records == null) {
+      return vectorNames;
+    }
+    for (IdxRecord record : records) {
+      vectorNames.addAll(
+          QdrantRecordConvertor.toPoint(record, config.getNamespace()).getVectors().keySet());
+    }
+    return vectorNames;
+  }
+
+  private List<String> defaultVectorNames() {
+    List<String> vectorNames = new ArrayList<>(SpgAppConstant.HIDDEN_PROPERTY);
+    Collections.sort(vectorNames);
+    return vectorNames;
   }
 
   static boolean isCreateCollectionSuccess(ForestResponse<String> response) {

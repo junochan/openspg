@@ -19,22 +19,27 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.alibaba.fastjson.JSONObject;
+import com.antgroup.openspg.builder.model.record.RecordAlterOperationEnum;
 import com.antgroup.openspg.cloudext.impl.searchengine.qdrant.client.QdrantCollectionClient;
 import com.antgroup.openspg.cloudext.impl.searchengine.qdrant.client.QdrantPointClient;
 import com.antgroup.openspg.cloudext.impl.searchengine.qdrant.model.QdrantCreateCollectionRequest;
 import com.antgroup.openspg.cloudext.impl.searchengine.qdrant.model.QdrantFilter;
 import com.antgroup.openspg.cloudext.impl.searchengine.qdrant.model.QdrantSearchRequest;
 import com.antgroup.openspg.cloudext.impl.searchengine.qdrant.model.QdrantUpsertRequest;
+import com.antgroup.openspg.cloudext.interfaces.searchengine.cmd.IdxRecordManipulateCmd;
 import com.antgroup.openspg.cloudext.interfaces.searchengine.model.idx.record.IdxRecord;
+import com.antgroup.openspg.cloudext.interfaces.searchengine.model.idx.record.IdxRecordAlterItem;
 import com.antgroup.openspg.cloudext.interfaces.searchengine.model.request.SearchRequest;
 import com.antgroup.openspg.cloudext.interfaces.searchengine.model.request.query.CustomSearchQuery;
 import com.antgroup.openspg.cloudext.interfaces.searchengine.model.request.query.FullTextSearchQuery;
+import com.antgroup.openspg.cloudext.interfaces.searchengine.model.request.query.VectorSearchQuery;
 import com.dtflys.forest.http.ForestResponse;
 import java.io.InputStream;
 import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Date;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
@@ -185,6 +190,63 @@ class QdrantSearchClientTest {
     assertEquals("company-1", records.get(1).getDocId());
   }
 
+  @Test
+  void shouldSkipCollectionWhenRequestedVectorIsNotConfigured() throws Exception {
+    QdrantSearchClient client =
+        new QdrantSearchClient(
+            "qdrant://localhost:6333?collectionPrefix=openspg&namespace=SmartIMS");
+    FakePointClient pointClient = new FakePointClient();
+    setField(client, "pointClient", pointClient);
+
+    SearchRequest missingVectorRequest =
+        new SearchRequest(
+            "Chunk", new VectorSearchQuery("Chunk", "content", new float[] {0.1F, 0.2F}), 0, 3);
+
+    List<IdxRecord> missingVectorRecords = client.search(missingVectorRequest);
+
+    assertTrue(missingVectorRecords.isEmpty());
+    assertEquals(Arrays.asList("openspg_smartims_chunk"), pointClient.searchedCollections);
+
+    SearchRequest existingVectorRequest =
+        new SearchRequest(
+            "Chunk", new VectorSearchQuery("Chunk", "name", new float[] {0.1F, 0.2F}), 0, 3);
+
+    List<IdxRecord> existingVectorRecords = client.search(existingVectorRequest);
+
+    assertEquals(1, existingVectorRecords.size());
+    assertEquals("chunk-1", existingVectorRecords.get(0).getDocId());
+  }
+
+  @Test
+  void shouldCreateCollectionWithCommonVectorNamesFromFirstVectorDimension() throws Exception {
+    QdrantSearchClient client =
+        new QdrantSearchClient(
+            "qdrant://localhost:6333?collectionPrefix=openspg&namespace=SmartIMS");
+    FakeCollectionClient collectionClient = new FakeCollectionClient();
+    FakePointClient pointClient = new FakePointClient();
+    setField(client, "collectionClient", collectionClient);
+    setField(client, "pointClient", pointClient);
+
+    Map<String, Object> fields = new HashMap<>();
+    fields.put("name", "Chunk One");
+    fields.put("_name_vector", Arrays.asList(0.1D, 0.2D));
+    IdxRecord record = new IdxRecord("Chunk", "Chunk", "chunk-1", 0.0D, fields);
+
+    int updated =
+        client.manipulateRecord(
+            new IdxRecordManipulateCmd(
+                Arrays.asList(new IdxRecordAlterItem(RecordAlterOperationEnum.UPSERT, record))));
+
+    assertEquals(1, updated);
+    assertEquals("openspg_smartims_chunk", collectionClient.lastCreatedCollectionName);
+    Map<String, QdrantCreateCollectionRequest.VectorConfig> vectors =
+        collectionClient.lastCreateRequest.getVectors();
+    assertTrue(vectors.containsKey("_content_vector"));
+    assertTrue(vectors.containsKey("_name_vector"));
+    assertEquals(2, vectors.get("_content_vector").getSize());
+    assertEquals(2, vectors.get("_name_vector").getSize());
+  }
+
   private static void setField(Object target, String name, Object value) throws Exception {
     Field field = QdrantSearchClient.class.getDeclaredField(name);
     field.setAccessible(true);
@@ -192,6 +254,9 @@ class QdrantSearchClientTest {
   }
 
   private static class FakeCollectionClient implements QdrantCollectionClient {
+
+    private String lastCreatedCollectionName;
+    private QdrantCreateCollectionRequest lastCreateRequest;
 
     @Override
     public ForestResponse<String> listCollections() {
@@ -216,7 +281,9 @@ class QdrantSearchClientTest {
     @Override
     public ForestResponse<String> createCollection(
         String collectionName, QdrantCreateCollectionRequest request) {
-      return null;
+      lastCreatedCollectionName = collectionName;
+      lastCreateRequest = request;
+      return FakeForestResponse.success("{\"result\":true}");
     }
 
     @Override
@@ -228,12 +295,14 @@ class QdrantSearchClientTest {
   private static class FakePointClient implements QdrantPointClient {
 
     private final List<String> scrolledCollections = new ArrayList<>();
+    private final List<String> searchedCollections = new ArrayList<>();
     private List<String> customDocIds = new ArrayList<>();
     private Map<String, Object> lastScrollRequest;
 
     @Override
     public ForestResponse<String> upsert(String collectionName, QdrantUpsertRequest request) {
-      return null;
+      return FakeForestResponse.success(
+          "{\"result\":{\"operation_id\":1,\"status\":\"completed\"}}");
     }
 
     @Override
@@ -249,6 +318,22 @@ class QdrantSearchClientTest {
 
     @Override
     public ForestResponse<String> search(String collectionName, QdrantSearchRequest request) {
+      searchedCollections.add(collectionName);
+      if ("_content_vector".equals(vectorName(request.getVector()))) {
+        return FakeForestResponse.failure(
+            400,
+            "{\"status\":{\"error\":\"Wrong input: Vector with name `_content_vector` "
+                + "is not configured in this collection, available names: _name_vector\"}}}");
+      }
+      return FakeForestResponse.success(
+          "{\"result\":[{\"score\":0.8,\"payload\":{\"idxName\":\"Chunk\",\"label\":\"Chunk\",\"id\":\"chunk-1\"}}]}");
+    }
+
+    private String vectorName(Object vector) {
+      if (vector instanceof Map) {
+        Object name = ((Map<?, ?>) vector).get("name");
+        return name == null ? null : String.valueOf(name);
+      }
       return null;
     }
 
@@ -307,6 +392,13 @@ class QdrantSearchClientTest {
     static FakeForestResponse success(String content) {
       FakeForestResponse response = new FakeForestResponse(true);
       response.setStatusCode(200);
+      response.setContent(content);
+      return response;
+    }
+
+    static FakeForestResponse failure(int statusCode, String content) {
+      FakeForestResponse response = new FakeForestResponse(false);
+      response.setStatusCode(statusCode);
       response.setContent(content);
       return response;
     }
